@@ -177,10 +177,6 @@ impl Settings {
                 margin_top: config.i32("bar_margin_top", DEFAULT_BAR_MARGIN_TOP).max(0) as f64,
                 margin_x: config.i32("bar_margin_x", DEFAULT_BAR_MARGIN_X).max(0) as f64,
                 gap: config.i32("gap", DEFAULT_GAP).clamp(0, 60) as f64,
-                // A `TopLeft` card keeps its shadow inset only below and to its
-                // right - its top edge sits on the margin the placement asks
-                // for - so the panel's visible top is exactly `margin_top()`.
-                shadow_pad: 0.0,
             },
             hot_width: config.i32("hot_width", DEFAULT_HOT_WIDTH).max(1) as f64,
             delays: Delays {
@@ -1253,7 +1249,6 @@ mod tests {
                 margin_top: 8.0,
                 margin_x: 12.0,
                 gap: 6.0,
-                shadow_pad: 0.0,
             },
             hot_width: 60.0,
             delays: Delays {
@@ -1317,7 +1312,6 @@ mod tests {
                 margin_top: 8.0,
                 margin_x: 12.0,
                 gap: 6.0,
-                shadow_pad: 0.0,
             },
             monitor: Rect {
                 x: 0.0,

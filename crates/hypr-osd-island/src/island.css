@@ -1,15 +1,18 @@
 /* ── the island panel ────────────────────────────────────────────────────────
  *
- * The panel that unfolds from the bar's clock. Only what is specific to it: the
- * palette comes from ~/.config/hypr-osd/theme.css, and the card it is drawn on
- * (the fill, the border, the 16px radius, the shadow) is the shell's `box.card`
- * in base.css - this panel is a card like every other OSD in the collection.
+ * The desktop's homescreen: the panel that unfolds from the bar's middle. Only
+ * what is specific to it: the palette comes from ~/.config/hypr-osd/theme.css,
+ * and the card it is drawn on (the fill, the border, the 22px radius) is the
+ * shell's `box.card` in base.css - this panel is a card like every other OSD in
+ * the collection.
  *
- * The layout is three columns of information inside that card: the clock and the
- * state chips across the top, then what is playing and what is waiting on the
- * left, and the calendar on the right. The nesting is deliberate and matches the
- * theme's steps - a `.tile` inside the card, a `.chip` inside a tile, exactly
- * like a bar popup.
+ * The layout is a rail and two columns inside that card - the rail is the
+ * island's own navigation, and the other programs sit in one row along the
+ * bottom edge - then the greeting and the clock across the top of the content,
+ * six quick switches, what is playing and what is waiting under them, and the
+ * calendar with the machine's three meters on the right. The nesting is
+ * deliberate and matches the theme's steps - a `.tile` inside the card, a
+ * `.chip` inside a tile - exactly like a bar popup.
  */
 
 /* ---- the panel ------------------------------------------------------------ */
@@ -27,8 +30,29 @@ box.island-header {
     padding: 0 2px;
 }
 
+/* The account's letter tile. A circle, because there is no picture to put in
+ * it - the same stand-in the switcher draws for an application. */
+box.avatar {
+    background-color: @accent_tint;
+    border-radius: 999px;
+}
+
+label.avatar-letter {
+    font-size: 15px;
+    font-weight: 700;
+    color: @accent;
+}
+
+/* "Good morning, Lars" - the panel's own voice, so it is the loudest word that
+ * is not a number. */
+label.greeting {
+    font-size: 15px;
+    font-weight: 700;
+    color: @fg;
+}
+
 label.island-clock {
-    font-size: 23px;
+    font-size: 26px;
     font-weight: 700;
     color: @fg;
 }
@@ -48,6 +72,181 @@ separator.sep {
 
 box.body {
     padding: 0 2px;
+}
+
+/* ---- the rail ------------------------------------------------------------- */
+/* The island's own navigation: a mark over its word, one button per page, and
+ * the page that is showing wears the accent - a card that swapped its content
+ * without saying so would read as a panel that flickered. */
+box.rail {
+    padding: 2px 0;
+}
+
+button.rail-button {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    box-shadow: none;
+    border-radius: 12px;
+    padding: 6px 3px;
+    min-height: 44px;
+}
+
+button.rail-button:hover {
+    background-color: @surface;
+}
+
+image.rail-icon {
+    color: @fg_dim;
+}
+
+label.rail-label {
+    font-size: 8px;
+    font-weight: 600;
+    color: @fg_faint;
+}
+
+button.rail-button.current {
+    background-color: @accent_tint;
+    border-color: @border_soft;
+}
+
+button.rail-button.current image.rail-icon,
+button.rail-button.current label.rail-label {
+    color: @accent;
+}
+
+/* ---- the quick switches --------------------------------------------------- */
+/* Six tiles in two rows of three. The state is carried by the whole surface, the
+ * way a chip carries it in the header: the accent for something that is on, the
+ * warning colour for a switch that is holding something back. */
+button.quick-tile {
+    background-color: @surface;
+    background-image: none;
+    border: 1px solid transparent;
+    box-shadow: none;
+    border-radius: 12px;
+    padding: 8px 9px;
+    min-height: 40px;
+}
+
+button.quick-tile:hover {
+    background-color: @surface_h;
+    border-color: @border_soft;
+}
+
+button.quick-tile.on {
+    background-color: @accent_tint;
+}
+
+button.quick-tile.on:hover {
+    background-color: @accent_tint;
+    border-color: @border_h;
+}
+
+button.quick-tile.warn {
+    background-color: @warn_tint;
+}
+
+button.quick-tile.warn:hover {
+    background-color: @warn_tint;
+    border-color: rgba(240, 213, 156, 0.30);
+}
+
+image.quick-icon {
+    color: @fg_dim;
+}
+
+button.quick-tile.on image.quick-icon {
+    color: @accent;
+}
+
+button.quick-tile.warn image.quick-icon {
+    color: @warn;
+}
+
+label.quick-name {
+    font-size: 11px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.quick-state {
+    font-size: 10px;
+    color: @fg_dim;
+}
+
+button.quick-tile.on label.quick-state {
+    color: @accent;
+}
+
+button.quick-tile.warn label.quick-state {
+    color: @warn;
+}
+
+/* A switch the machine cannot offer (no adapter, no sink) is a reading, not a
+ * button: it keeps its shape and loses its voice. */
+button.quick-tile:disabled {
+    background-color: @surface;
+    border-color: transparent;
+}
+
+button.quick-tile:disabled image.quick-icon,
+button.quick-tile:disabled label.quick-name {
+    color: @fg_faint;
+}
+
+button.quick-tile:disabled label.quick-state {
+    color: @fg_faint;
+}
+
+/* ---- the system tile ------------------------------------------------------ */
+/* Three rows in one column: the mark and the name held at a fixed width, the
+ * number in its own column, and the meter taking the rest. */
+box.metric-row {
+    padding: 0;
+}
+
+image.metric-icon {
+    color: @fg_faint;
+}
+
+label.metric-name {
+    font-size: 10px;
+    font-weight: 600;
+    color: @fg_dim;
+}
+
+label.metric-value {
+    font-size: 11px;
+    font-weight: 600;
+    color: @fg;
+}
+
+/* The collection's own idea of "hot", the same colours the system popup uses. */
+label.metric-value.warn {
+    color: @warn;
+}
+
+label.metric-value.crit {
+    color: @crit;
+}
+
+progressbar.metric-bar {
+    min-height: 0;
+}
+
+/* GTK's theme asks for 150px of minimum width on a progress bar, which is more
+ * than the right column's whole meter row has. The bar's trough is a few pixels
+ * of fill; the row is what decides the width. */
+progressbar.metric-bar,
+progressbar.metric-bar > trough,
+progressbar.metric-bar > progress {
+    min-width: 0;
+}
+
+progressbar.metric-bar > trough {
+    min-height: 4px;
 }
 
 /* ---- tiles ---------------------------------------------------------------- */
@@ -328,6 +527,310 @@ separator.notif-sep {
 /* `button.chipbtn` and its states are shared (base.css) - what is local is only
  * the two chips that mean something specific here. */
 
+/* ---- the notification centre page ----------------------------------------
+ *
+ * The tile's rows, given room: the page the bar's middle badge opens. It is one
+ * page of this card, so it shares the tile's type and surfaces rather than
+ * inventing a second look for the same notifications.
+ */
+box.centre-page {
+    padding: 2px 0 0 0;
+}
+
+box.centre-head {
+    padding: 2px 2px 6px 2px;
+}
+
+label.centre-heading {
+    font-size: 15px;
+    font-weight: 700;
+    color: @fg;
+    margin-left: 4px;
+}
+
+label.centre-heading.quiet {
+    color: @fg_faint;
+    font-weight: 500;
+}
+
+box.centre-row {
+    padding: 8px 2px;
+    border-radius: 10px;
+}
+
+box.centre-row.critical {
+    background-color: @crit_tint;
+}
+
+stack.centre-art {
+    background-color: @surface_h;
+    border-radius: 8px;
+}
+
+label.centre-letter {
+    font-size: 14px;
+    font-weight: 700;
+    color: @fg_dim;
+}
+
+label.centre-app {
+    font-size: 12px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.centre-age {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+label.centre-title {
+    font-size: 12px;
+    color: @fg;
+}
+
+label.centre-body {
+    font-size: 11px;
+    color: @fg_dim;
+}
+
+separator.centre-sep {
+    background-color: @hairline;
+    min-height: 1px;
+    margin: 2px 2px;
+}
+
+label.centre-empty {
+    font-size: 12px;
+    color: @fg_faint;
+    padding: 18px 2px;
+}
+
+button.centre-action {
+    padding: 2px 9px;
+    min-height: 20px;
+    margin: 0;
+    border-radius: 999px;
+    background-color: @accent_tint;
+    color: @accent;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+button.centre-action:hover {
+    background-color: alpha(@accent, 0.26);
+}
+
+button.centre-close {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 2px;
+    margin: 0;
+    border-radius: 999px;
+    background: none;
+    color: @fg_faint;
+}
+
+button.centre-close:hover {
+    background-color: @surface_h;
+    color: @fg;
+}
+
+/* The theme's slider geometry restated - see the calendar's scroller. */
+scrolledwindow.centre-scroll scrollbar slider {
+    background-color: @surface_h;
+    background-clip: padding-box;
+    border: 8px solid transparent;
+    border-radius: 99px;
+    min-width: 8px;
+    min-height: 8px;
+    margin: -8px;
+}
+
+scrolledwindow.centre-scroll scrollbar slider:hover {
+    background-color: @accent_tint;
+}
+
+/* ---- the clipboard tray ---------------------------------------------------
+ *
+ * The fifth page: what was copied, with the kind of thing it is beside it. It
+ * shares the centre's type and surfaces - one card does not invent a second
+ * look for a second list - and differs where a *copy* differs from a
+ * notification: it is a thing to take, not a thing that arrived, so its rows
+ * are quiet until the pointer is on them, and the row that was last copied wears
+ * the accent.
+ */
+box.clip-page {
+    padding: 2px 0 0 0;
+}
+
+box.clip-head {
+    padding: 2px 2px 4px 2px;
+}
+
+label.clip-heading {
+    font-size: 15px;
+    font-weight: 700;
+    color: @fg;
+    margin-left: 4px;
+}
+
+label.clip-heading.quiet {
+    color: @fg_faint;
+    font-weight: 500;
+}
+
+/* The filter. A field rather than a chip row: what is being looked for is
+ * almost always a word from the copy, and typing it is faster than scanning
+ * forty rows. */
+entry.clip-search {
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background-color: @surface_h;
+    color: @fg;
+    font-size: 12px;
+    box-shadow: none;
+    border: none;
+}
+
+entry.clip-search:focus-within {
+    background-color: @accent_tint;
+}
+
+/* What the last click did - "Copied to the clipboard". Quiet, next to the
+ * heading, and gone again in a couple of seconds (see `clipboard.rs`). */
+label.clip-note {
+    font-size: 11px;
+    font-weight: 600;
+    color: @accent;
+    padding: 0 0 0 4px;
+}
+
+box.clip-row {
+    padding: 8px 2px;
+    border-radius: 10px;
+}
+
+/* A copy the pointer is on: the surface says "this one is the target", because
+ * clicking the words is copying and that is not obvious from a list. */
+box.clip-row:hover {
+    background-color: @surface_h;
+}
+
+/* A pinned copy is never cleared, so it is worth seeing as a group; the accent
+ * hairline is the same one the rail uses for the page that is showing. */
+box.clip-row.pinned {
+    background-color: @accent_tint;
+}
+
+/* The row that was last put back on the clipboard. */
+box.clip-row.copied {
+    background-color: alpha(@accent, 0.20);
+}
+
+/* The kind badge: the classification itself, as a drawing. */
+box.clip-kind {
+    background-color: @surface_h;
+    border-radius: 8px;
+}
+
+/* A link's badge wears the accent: it is the one kind with somewhere to go. */
+box.clip-kind.link {
+    background-color: @accent_tint;
+}
+
+image.clip-mark {
+    margin: auto;
+}
+
+label.clip-text {
+    font-size: 12px;
+    color: @fg;
+}
+
+label.clip-meta {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+/* The kind word and the size, next to the age, which is reference rather than
+ * news - the same split the notification rows use. */
+label.clip-age {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+separator.clip-sep {
+    background-color: @hairline;
+    min-height: 1px;
+    margin: 2px 2px;
+}
+
+box.clip-empty {
+    padding: 18px 2px;
+}
+
+label.clip-empty-hint {
+    font-size: 12px;
+    color: @fg_faint;
+    padding: 18px 2px;
+}
+
+/* A link row's "Open" - the same chip the centre's actions use. */
+button.clip-action {
+    padding: 2px 9px;
+    min-height: 20px;
+    margin: 0;
+    border-radius: 999px;
+    background-color: @accent_tint;
+    color: @accent;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+button.clip-action:hover {
+    background-color: alpha(@accent, 0.26);
+}
+
+/* The pin and the forget mark: two flat round buttons at the end of a row. */
+button.clip-pin,
+button.clip-close {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 2px;
+    margin: 0;
+    border-radius: 999px;
+    background: none;
+    color: @fg_faint;
+}
+
+button.clip-pin:hover,
+button.clip-close:hover {
+    background-color: @surface_h;
+    color: @fg;
+}
+
+/* Pinned: the mark is the accent, because it is the one state the button has. */
+button.clip-pin.on {
+    color: @accent;
+}
+
+/* The theme's slider geometry restated - see the notification centre. */
+scrolledwindow.clip-scroll scrollbar slider {
+    background-color: @surface_h;
+    background-clip: padding-box;
+    border: 8px solid transparent;
+    border-radius: 99px;
+    min-width: 8px;
+    min-height: 8px;
+    margin: -8px;
+}
+
+scrolledwindow.clip-scroll scrollbar slider:hover {
+    background-color: @accent_tint;
+}
+
 /* ---- calendar ------------------------------------------------------------- */
 label.cal-title {
     font-size: 12px;
@@ -377,6 +880,348 @@ label.cal-day.today {
     font-weight: 700;
 }
 
+/* A day that has something on it is worth the glance the tile is for. */
+label.cal-day.has-entries {
+    color: @fg;
+    font-weight: 700;
+}
+
+/* The line under the grid: the number of things today, and the invitation to
+ * open the calendar. It is also the tile's only explanation that a day can be
+ * clicked. */
+label.cal-summary {
+    font-size: 10px;
+    color: @fg_faint;
+    padding: 2px 2px 0 2px;
+}
+
+/* Today's small agenda under the summary: one entry a line, its time in a
+ * narrow column so the titles line up. A reminder keeps the mint tint the full
+ * page gives it, because that is the one thing its row has to say at 10px. */
+box.cal-mini {
+    margin-top: 3px;
+}
+
+box.cal-mini-row {
+    padding: 2px 1px;
+    border-radius: 6px;
+}
+
+box.cal-mini-row.reminder {
+    background-color: @accent2_tint;
+}
+
+box.cal-mini-row.done {
+    opacity: 0.55;
+}
+
+label.cal-mini-time {
+    font-size: 9px;
+    color: @fg_faint;
+}
+
+label.cal-mini-title {
+    font-size: 10px;
+    color: @fg;
+}
+
+label.cal-mini-more {
+    font-size: 9px;
+    color: @fg_faint;
+    padding: 1px 1px 0 1px;
+}
+
+/* The heading's "open the full calendar" mark. */
+button.cal-open {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 2px;
+    color: @fg_dim;
+}
+
+button.cal-open:hover {
+    color: @accent;
+}
+
+/* ---- the full calendar ----------------------------------------------------
+ *
+ * The page the small grid opens. It is wider than the homescreen (seven 104px
+ * day cells beside a 330px agenda), so the card grows while it is showing; the
+ * island re-measures after the page change for exactly that reason.
+ */
+box.cal-page {
+    padding: 2px 0 0 0;
+}
+
+box.cal-toolbar {
+    padding: 2px 2px 6px 2px;
+}
+
+label.cal-heading {
+    font-size: 15px;
+    font-weight: 700;
+    color: @fg;
+    margin-left: 4px;
+}
+
+label.cal-month {
+    font-size: 12px;
+    font-weight: 600;
+    color: @fg;
+    min-width: 132px;
+}
+
+label.cal-weekday {
+    font-size: 10px;
+    color: @fg_faint;
+    padding: 0 0 3px 5px;
+}
+
+label.cal-weekday.weekend {
+    color: @fg_faint;
+}
+
+button.cal-cell {
+    background-color: @surface;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    box-shadow: none;
+    padding: 4px 6px;
+    min-width: 0;
+    min-height: 0;
+    color: @fg_dim;
+}
+
+button.cal-cell:hover {
+    background-color: @surface_h;
+}
+
+button.cal-cell.has-entries {
+    color: @fg;
+}
+
+button.cal-cell.today label.cal-num {
+    color: @accent;
+}
+
+button.cal-cell.selected {
+    background-color: @accent_tint;
+    border-color: @border_soft;
+}
+
+label.cal-num {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+label.cal-cell-event {
+    font-size: 9px;
+    color: @fg_dim;
+}
+
+label.cal-cell-event.reminder {
+    color: @accent2;
+}
+
+label.cal-cell-more {
+    font-size: 9px;
+    color: @fg_faint;
+}
+
+box.cal-side-page {
+    padding: 0 2px;
+}
+
+label.cal-agenda-day {
+    font-size: 12px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.cal-empty {
+    font-size: 11px;
+    color: @fg_faint;
+    padding: 8px 2px;
+}
+
+box.cal-row {
+    background-color: @surface;
+    border-radius: 10px;
+    padding: 6px 8px;
+}
+
+/* A reminder reads as a different kind of thing even when its title is a
+ * sentence - the same mint the player uses for its own on-switch. */
+box.cal-row.reminder {
+    background-color: @accent2_tint;
+}
+
+box.cal-row.done {
+    opacity: 0.55;
+}
+
+label.cal-row-time {
+    font-size: 11px;
+    color: @fg_dim;
+}
+
+label.cal-row-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.cal-row-meta {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+button.cal-check,
+button.cal-remove {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 2px;
+    color: @fg_faint;
+}
+
+button.cal-check:hover,
+button.cal-check.done {
+    color: @accent2;
+}
+
+button.cal-remove:hover {
+    color: @crit;
+}
+
+box.cal-form-row {
+    padding: 0;
+}
+
+label.cal-field-label {
+    font-size: 11px;
+    color: @fg_dim;
+}
+
+entry.cal-field {
+    background-color: @surface;
+    border: 1px solid @border_soft;
+    border-radius: 8px;
+    padding: 4px 8px;
+    min-height: 0;
+    color: @fg;
+}
+
+/* The theme draws its focus ring on the entry's `text` node, so a descendant
+ * wildcard is the only way to take it off and let the border say it. */
+entry.cal-field,
+entry.cal-field * {
+    box-shadow: none;
+    outline: none;
+}
+
+entry.cal-field:focus,
+entry.cal-field:focus-within {
+    border-color: @accent;
+}
+
+label.cal-hint {
+    font-size: 10px;
+    color: @fg_faint;
+    margin-left: 90px;
+}
+
+label.cal-note {
+    font-size: 11px;
+    color: @warn;
+}
+
+box.cal-feed-row {
+    background-color: @surface;
+    border-radius: 10px;
+    padding: 6px 8px;
+}
+
+label.cal-feed-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.cal-feed-url {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+label.cal-feed-url.error {
+    color: @crit;
+}
+
+image.cal-feed-icon {
+    color: @fg_dim;
+}
+
+/* The theme's slider geometry restated beside the colour - see apps.css: without
+ * the border and its negative margin GTK reports a negative minimum size. */
+scrolledwindow.cal-scroll scrollbar slider {
+    background-color: @surface_h;
+    background-clip: padding-box;
+    border: 8px solid transparent;
+    border-radius: 99px;
+    min-width: 8px;
+    min-height: 8px;
+    margin: -8px;
+}
+
+scrolledwindow.cal-scroll scrollbar slider:hover {
+    background-color: @accent_tint;
+}
+
+/* ---- the media page ------------------------------------------------------- */
+/* Empty for now, and it says so: the mark and the two lines sit in the middle of
+ * the tile every other section uses. The page asks for the homescreen's content
+ * width, so stepping onto it changes the words and not the card. */
+box.tile.empty {
+    padding: 14px 10px;
+}
+
+image.empty-mark {
+    color: @fg_faint;
+}
+
+label.empty-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: @fg_dim;
+}
+
+label.empty-hint {
+    font-size: 11px;
+    color: @fg_faint;
+}
+
+/* ---- the bottom row: the other programs ----------------------------------- */
+/* Where the cards that are *not* pages of this island live - System, Sound,
+ * Bluetooth, Settings. One row of equal chips under a hairline: the rail says
+ * "go there", these say "and that is somewhere else". They keep the shared
+ * `chipbtn` recipe and only gain the height a row of a card's own controls
+ * wants; the word is the whole label, because the destination is the word. */
+box.links {
+    padding: 0 2px;
+}
+
+box.links button.link {
+    min-height: 22px;
+}
+
 /* ── touch: a fingertip instead of a pointer ─────────────────────────────────
  *
  * The shell adds `touch` to this window while the machine is being used as a
@@ -387,11 +1232,11 @@ label.cal-day.today {
  * aimed at rather than merely looked at once the pointer is a finger.
  *
  * The widths are the constraint here, not the heights: the card is a fixed
- * number of pixels wide (`island.conf`'s two columns), so every rule below grows
- * in the vertical or keeps its horizontal footprint. The one exception is the
- * shared `box.tile` rule, which pads 12px on each side - two pixels more than
- * the text budgets in view.rs were computed against - so this panel keeps its
- * own 10px there and spends the difference on height instead.
+ * number of pixels wide (`island.conf`'s rail and two columns), so every rule
+ * below grows in the vertical or keeps its horizontal footprint. The one
+ * exception is the shared `box.tile` rule, which pads 12px on each side - two
+ * pixels more than the text budgets in view.rs were computed against - so this
+ * panel keeps its own 10px there and spends the difference on height instead.
  */
 
 window.osd.touch box.island {
@@ -406,9 +1251,38 @@ window.osd.touch box.island-header {
     padding: 2px 2px 0 2px;
 }
 
-/* The clock and the date keep their pointer sizes: the header is 440 pixels and
- * the state chips on its right grow in the same row, so the heading is where the
- * room for them comes from. */
+/* The rail and the quick switches are the panel's own controls rather than
+ * shared recipes, so their finger size is decided here: taller, never wider -
+ * the rail's 58px and the tiles' third of the column are what the card was
+ * measured from. */
+window.osd.touch button.rail-button {
+    min-height: 52px;
+    padding: 8px 3px;
+}
+
+window.osd.touch label.rail-label {
+    font-size: 9px;
+}
+
+window.osd.touch button.quick-tile {
+    min-height: 52px;
+    padding: 10px 9px;
+}
+
+window.osd.touch label.quick-name {
+    font-size: 12px;
+}
+
+window.osd.touch label.quick-state {
+    font-size: 11px;
+}
+
+window.osd.touch label.greeting {
+    font-size: 17px;
+}
+
+/* The clock and the date keep their pointer sizes: the header has room beside
+ * them for the state chips, which do grow. */
 window.osd.touch label.section {
     font-size: 11px;
 }
@@ -418,8 +1292,8 @@ window.osd.touch label.chip {
     padding: 4px 9px;
 }
 
-/* The notification buttons: two to a row inside a 232-pixel tile, so the shared
- * touch recipe's 14px side padding would make the row wider than the column. */
+/* The notification buttons: three chips share the column, so the shared touch
+ * recipe's 14px side padding would make the row wider than it. */
 window.osd.touch box.notif-actions button.chipbtn {
     padding: 10px 8px;
 }
@@ -448,6 +1322,68 @@ window.osd.touch label.notif-letter {
     font-size: 15px;
 }
 
+/* ---- the notification centre page --------------------------------------- */
+window.osd.touch box.centre-row {
+    padding: 11px 2px;
+}
+
+window.osd.touch label.centre-app,
+window.osd.touch label.centre-title {
+    font-size: 13px;
+}
+
+window.osd.touch label.centre-body {
+    font-size: 12px;
+}
+
+window.osd.touch label.centre-age {
+    font-size: 11px;
+}
+
+window.osd.touch button.centre-action {
+    padding: 7px 12px;
+    min-height: 30px;
+    font-size: 12px;
+}
+
+window.osd.touch button.centre-close {
+    min-width: 32px;
+    min-height: 32px;
+}
+
+/* ---- the clipboard tray page -------------------------------------------- */
+window.osd.touch box.clip-row {
+    padding: 11px 2px;
+}
+
+window.osd.touch label.clip-text {
+    font-size: 13px;
+}
+
+window.osd.touch label.clip-meta,
+window.osd.touch label.clip-age {
+    font-size: 11px;
+}
+
+window.osd.touch button.clip-action {
+    padding: 7px 12px;
+    min-height: 30px;
+    font-size: 12px;
+}
+
+/* The two marks at the end of a row are the row's own targets: 36px is what a
+ * fingertip lands on, and the row is the space that has to hold them. */
+window.osd.touch button.clip-pin,
+window.osd.touch button.clip-close {
+    min-width: 36px;
+    min-height: 36px;
+}
+
+window.osd.touch entry.clip-search {
+    min-height: 36px;
+    font-size: 13px;
+}
+
 /* ---- now playing --------------------------------------------------------- */
 window.osd.touch label.track {
     font-size: 16px;
@@ -469,7 +1405,7 @@ window.osd.touch progressbar progress {
 }
 
 /* The transport: five buttons have to fit the left column - 5 x 40 plus four
- * 6px gaps is 224 of the 232 pixels available after the tile's padding. */
+ * 6px gaps is 224 pixels, well inside the 500 the tile leaves. */
 window.osd.touch box.transport {
     margin-top: 4px;
 }
@@ -519,4 +1455,466 @@ window.osd.touch label.cal-day {
     min-height: 28px;
     padding: 3px 0;
     border-radius: 8px;
+}
+
+/* The homescreen's own small agenda: a finger gets the height and the type, not
+ * the width - the row is as wide as the tile. */
+window.osd.touch box.cal-mini-row {
+    padding: 4px 2px;
+}
+
+window.osd.touch label.cal-mini-time {
+    font-size: 11px;
+}
+
+window.osd.touch label.cal-mini-title {
+    font-size: 12px;
+}
+
+window.osd.touch label.cal-mini-more {
+    font-size: 10px;
+}
+
+/* ---- the full calendar, under a fingertip --------------------------------
+ *
+ * The cell *width* stays the 104px the grid was measured from; a finger gets
+ * its target from height, type and the row padding instead, and the page grows
+ * downwards where there is room for it. */
+window.osd.touch button.cal-cell {
+    min-height: 78px;
+    padding: 6px 7px;
+}
+
+window.osd.touch label.cal-num {
+    font-size: 14px;
+}
+
+window.osd.touch label.cal-cell-event,
+window.osd.touch label.cal-cell-more {
+    font-size: 11px;
+}
+
+window.osd.touch box.cal-row {
+    padding: 9px 9px;
+}
+
+window.osd.touch label.cal-row-title {
+    font-size: 13px;
+}
+
+window.osd.touch label.cal-row-time {
+    font-size: 12px;
+}
+
+window.osd.touch button.cal-check,
+window.osd.touch button.cal-remove {
+    padding: 7px;
+}
+
+window.osd.touch entry.cal-field {
+    padding: 8px 10px;
+    font-size: 13px;
+}
+
+window.osd.touch button.cal-open {
+    padding: 4px;
+}
+
+/* ---- the media page -------------------------------------------------------
+ *
+ * The rail's Media button used to hand the player over to `hypr-osd-media`.
+ * This is the page it opens instead: the homescreen's tile grown up - a record
+ * that turns in the accent's light, the track's name in the card's own voice,
+ * the same transport at a size the page has room for, the tracks the panel has
+ * heard, and the two players a desktop usually starts from here.
+ *
+ * The record itself is a drawing (`media::Disc`, a cairo drawing area): GTK CSS
+ * cannot turn a widget, so what is here is only the room it sits in.
+ */
+
+/* The hero: the record and the words beside it, on one tile. The cover is dark,
+ * so the record needs a surface under it or it floats in the card's own brown. */
+box.media-hero {
+    background-color: @surface;
+    border-radius: 14px;
+    padding: 14px;
+}
+
+box.media-info {
+    padding: 2px 0;
+}
+
+/* The track's name is the page's subject, one step under the panel's greeting -
+ * bigger than the tile's, because this is the one place it is read from across
+ * the room. */
+label.media-title {
+    font-size: 19px;
+    font-weight: 700;
+    color: @fg;
+}
+
+label.media-artist {
+    font-size: 12px;
+    color: @fg_dim;
+}
+
+label.media-album {
+    font-size: 11px;
+    color: @fg_faint;
+}
+
+/* The page's seek block: the same recipe as the tile's, with a bar a pointer can
+ * actually aim at - and a shape a *finger* can, in the touch rules below. */
+box.seek.page {
+    padding: 4px 0;
+}
+
+box.seek.page progressbar > trough {
+    min-height: 6px;
+}
+
+box.seek.page label.time {
+    font-size: 11px;
+}
+
+/* The page's transport: 40px targets in the tile's capsule shape, with the play
+ * button the one filled in - it is the control the page exists for. */
+button.transport-button.page {
+    min-width: 40px;
+    min-height: 26px;
+    padding: 5px 0;
+    border-radius: 999px;
+}
+
+button.transport-button.page.primary {
+    background-color: @accent_tint;
+    color: @accent;
+}
+
+button.transport-button.page.primary:hover {
+    background-color: alpha(@accent, 0.26);
+}
+
+/* While the track is playing the button says so in the accent itself - the one
+ * filled control on the page, with the pause mark on it. */
+button.transport-button.page.primary.playing {
+    background-color: @accent;
+    color: @on_accent;
+}
+
+button.transport-button.page.primary.playing:hover {
+    background-color: @accent2;
+    color: @on_accent;
+}
+
+box.volume-row.page scale.volume > trough {
+    min-height: 4px;
+}
+
+/* ---- recently played ------------------------------------------------------ */
+/* One card per track: its cover, the title and the artist beside it. The row is
+ * as many cards as fit - five on a laptop card, more on a tablet - and every
+ * card is the same share of the width. */
+button.recent-card {
+    background-color: @surface;
+    background-image: none;
+    border: 1px solid transparent;
+    box-shadow: none;
+    border-radius: 12px;
+    padding: 7px 8px;
+}
+
+button.recent-card:hover {
+    background-color: @surface_h;
+    border-color: @border_soft;
+}
+
+/* The cover's tile, and the stand-in drawn on it for a track the player reports
+ * no artwork for - the same pair the homescreen's cover wears, one size up. */
+stack.recent-art {
+    background-color: @surface_h;
+    border-radius: 10px;
+}
+
+image.recent-cover-image {
+    border-radius: 10px;
+}
+
+image.recent-mark {
+    color: @fg_faint;
+}
+
+label.recent-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.recent-sub {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+/* Nothing played yet: a sentence where the cards would be, in the same quiet
+ * grey as a tile's "nothing today". */
+label.recent-empty {
+    font-size: 11px;
+    color: @fg_faint;
+    padding: 4px 0 2px 0;
+}
+
+/* ---- the launch buttons --------------------------------------------------- */
+/* Spotify and VLC. Pills rather than tiles: two destinations, not a menu - and
+ * one whose program is missing says so instead of pretending to be a button. */
+box.launch-row {
+    padding: 2px 0 0 0;
+}
+
+button.chipbtn.launch {
+    background-color: @surface;
+    border: 1px solid @border_soft;
+    border-radius: 999px;
+    padding: 7px 16px;
+    font-size: 12px;
+    color: @fg;
+}
+
+button.chipbtn.launch:hover {
+    background-color: @accent_tint;
+    border-color: @border_h;
+    color: @accent;
+}
+
+button.chipbtn.launch:disabled {
+    background-color: @surface;
+    border-color: @hairline;
+    color: @fg_faint;
+}
+
+/* ---- the media page, on a tablet ------------------------------------------ */
+/* A fingertip gets what every other touch rule in this card gives it: targets
+ * about 44px, one size up in the type, and a slider it can grab. */
+window.osd.touch button.transport-button.page {
+    min-width: 46px;
+    min-height: 34px;
+    padding: 8px 0;
+}
+
+window.osd.touch box.seek.page progressbar > trough {
+    min-height: 10px;
+}
+
+window.osd.touch label.media-title {
+    font-size: 21px;
+}
+
+window.osd.touch label.media-artist {
+    font-size: 13px;
+}
+
+window.osd.touch button.recent-card {
+    padding: 9px 10px;
+}
+
+window.osd.touch label.recent-title {
+    font-size: 12px;
+}
+
+window.osd.touch button.chipbtn.launch {
+    padding: 12px 18px;
+    font-size: 13px;
+}
+
+/* ---- the wallpaper page --------------------------------------------------
+ *
+ * hyprpaper, drawn: a hero of the picture in force, the chips that choose which
+ * screen the next tap is for, and the library as a grid of thumbnails. It is the
+ * page the settings window's Wallpaper tab used to be - moved here because a
+ * picker has to be looked at, and because one picture per output is a second
+ * dimension a column of rows cannot draw.
+ *
+ * Nothing here invents a colour: the hero is a picture, the tiles are the card's
+ * own surface, and the accent marks the screen and the picture that are *now*.
+ */
+box.wall-hero {
+    padding: 0;
+}
+
+/* The picture, cropped to the hero's shape. It is a *drawing* rather than a
+ * `GtkPicture` - a picture widget asks for its paintable's own width (3840px of
+ * a 4K file), and the card's width is the panel's hover zone. The radius is
+ * drawn with the picture, so the corners are cut rather than painted over. */
+drawingarea.wall-preview {
+    border-radius: 12px;
+    background-color: @card_top;
+}
+
+/* What the hero says before anything is chosen: a mark and a word. Sized like
+ * the picture it stands in for, so the card does not change shape the moment a
+ * wallpaper is picked. */
+box.wall-empty {
+    background-color: @card_top;
+    border: 1px dashed @hairline;
+    border-radius: 12px;
+    padding: 10px;
+}
+
+image.wall-empty-mark,
+label.wall-empty-word {
+    color: @fg_faint;
+    font-size: 11px;
+}
+
+box.wall-words {
+    padding: 2px 0;
+}
+
+/* The picture's name is the page's subject, one step under the panel's greeting
+ * and the same size the media page gives a track - the two pages are read from
+ * the same distance. */
+label.wall-name {
+    font-size: 16px;
+    font-weight: 600;
+    color: @fg;
+}
+
+label.wall-meta {
+    font-size: 11px;
+    color: @fg_dim;
+}
+
+/* The line under a tile's heading: a count, or a hint, never a control. */
+label.wall-hint {
+    font-size: 10px;
+    color: @fg_faint;
+}
+
+box.wall-row {
+    padding: 1px 0;
+}
+
+/* The screen a tap is for, and the fit mode it is filled with. `current` is the
+ * accent, the same way the rail marks the page that is showing - one idea, one
+ * colour. `active` is the same idea for a switch that is *on* without holding
+ * anything back (`random`, `recursive`, `splash`, `ipc`); `chipbtn.on` is the
+ * warning colour and belongs to the switches that block something. */
+button.chipbtn.current,
+button.chipbtn.active {
+    background-color: @accent_tint;
+    border-color: @border_soft;
+    color: @accent;
+}
+
+/* A picture in the library. The tile is the button, so the whole card of it is
+ * the target - a 108px thumbnail under a 10px pointer is worth aiming at. */
+button.wall-tile {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    box-shadow: none;
+    border-radius: 10px;
+    padding: 4px;
+    color: @fg_dim;
+}
+
+button.wall-tile:hover {
+    background-color: @surface_h;
+    border-color: @border_soft;
+}
+
+/* The picture in force: an accent border rather than a filled tile, so the
+ * photograph keeps its own colours while it says "this one". */
+button.wall-tile.current {
+    background-color: @accent_tint;
+    border-color: @accent;
+}
+
+/* The thumbnail canvas - the picture is painted into it by cairo, since GTK
+ * cannot scale one down for a tile by itself. The radius is drawn with the
+ * picture (see `thumbnail` in `wallpaper.rs`), so it clips the texture. */
+drawingarea.wall-thumb {
+    border-radius: 7px;
+}
+
+label.wall-thumb-name {
+    font-size: 9px;
+    color: @fg_dim;
+    padding: 0 2px;
+}
+
+button.wall-tile.current label.wall-thumb-name {
+    color: @accent;
+}
+
+scrolledwindow.wall-scroll {
+    background-color: transparent;
+    border: none;
+}
+
+/* The library's filter: the clipboard tray's field, one tile over - a library of
+ * sixty pictures is searched by name rather than scanned. */
+entry.wall-search {
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background-color: @surface_h;
+    color: @fg;
+    font-size: 12px;
+    box-shadow: none;
+    border: none;
+}
+
+entry.wall-search:focus-within {
+    background-color: @accent_tint;
+}
+
+/* The page's own scroller: the card is capped to the smallest screen it can open
+ * on, and everything under the heading travels inside this. Transparent and
+ * borderless, so it reads as the page rather than as a box inside it. */
+scrolledwindow.wall-page-scroll {
+    background-color: transparent;
+    border: none;
+}
+
+/* The folders the library browses: a slideshow button and a way to forget it,
+ * one per row. */
+box.wall-folder-row {
+    padding: 1px 0;
+}
+
+label.wall-note {
+    font-size: 10px;
+    color: @fg_dim;
+    min-height: 14px;
+}
+
+label.wall-note.error {
+    color: @warn;
+}
+
+/* Touch: a finger needs a bigger target than a pointer does, and this is the
+ * one page with a grid of them. Every element's touch rules live in its own
+ * stylesheet (see `core::touch` and `base.css`); these are the ones this page
+ * needs. */
+window.osd.touch button.wall-tile {
+    padding: 8px;
+}
+
+window.osd.touch label.wall-thumb-name {
+    font-size: 11px;
+}
+
+window.osd.touch box.wall-uses button.chipbtn {
+    padding: 11px 14px;
+    font-size: 13px;
+}
+
+window.osd.touch box.wall-row button.chipbtn {
+    padding: 10px 12px;
+    font-size: 12px;
+}
+
+window.osd.touch entry.wall-search {
+    min-height: 38px;
+    font-size: 13px;
 }

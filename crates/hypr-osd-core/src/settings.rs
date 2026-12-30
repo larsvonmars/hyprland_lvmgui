@@ -47,9 +47,9 @@ pub enum Kind {
     /// with a folder button that opens GTK's file chooser, because a path is the
     /// one setting nobody should have to type correctly.
     Path,
-    /// A path that may be a **file or a directory** - hyprpaper's wallpaper, which
-    /// turns into a slideshow when it names a directory. Drawn like [`Kind::Path`],
-    /// with a second button that picks a folder.
+    /// A path that may be a **file or a directory**. Drawn like [`Kind::Path`],
+    /// with a second button that picks a folder - for the one setting where a
+    /// directory is as meaningful as a file.
     PathFolder,
     /// A colour, written the way every file in this collection spells one:
     /// `#rrggbb` (or `#rrggbbaa`). Drawn as a colour swatch that opens GTK's
@@ -231,22 +231,6 @@ const fn path(
     }
 }
 
-/// A path that may also be a directory: the same field, with a folder button too.
-const fn path_folder(
-    key: &'static str,
-    label: &'static str,
-    help: &'static str,
-    default: &'static str,
-) -> Setting {
-    Setting {
-        key,
-        label,
-        help,
-        default,
-        kind: Kind::PathFolder,
-    }
-}
-
 /// A colour: a field whose value is `#rrggbb`, edited with GTK's colour chooser.
 const fn color(
     key: &'static str,
@@ -392,12 +376,6 @@ pub enum Applies {
     /// a Lua-configured bind as `__lua` with a function number, so it cannot say
     /// which element a key runs.
     Shortcuts,
-    /// The **Wallpaper** page: hyprpaper's own config, generated from
-    /// `~/.config/hypr-osd/wallpaper.conf` (see [`crate::wallpaper`]). A change is
-    /// written at once and applied through hyprpaper's IPC, so the picture changes
-    /// on screen without a restart; the splash and `ipc` need the daemon restarted,
-    /// which the page's own button does.
-    Wallpaper,
     /// The **Login screen** page: SDDM's hypr-osd theme, written into
     /// `~/.config/hypr/sddm-theme/theme.conf` from
     /// `~/.config/hypr-osd/login.conf`, with the background rendered from the
@@ -471,10 +449,12 @@ pub struct Tab {
 /// file. The second is the desktop the collection sits on: Hyprland's own
 /// options, which belong together because they are not *about* any one element
 /// and are applied to the compositor rather than to a program of ours. The third
-/// is the desktop's three faces - the wallpaper, the lock screen and the login
-/// screen - which are one tab because they are one picture seen three times. The
-/// fourth is the machine under all of it: the energy policy that ties the
-/// compositor's effects to the power profile (see [`crate::energy`]).
+/// is the desktop's two other faces - the lock screen and the login screen -
+/// which are one tab because they are one picture seen twice (the wallpaper
+/// itself is the island's own page: a picker belongs where the picture can be
+/// seen, and the island's **Wallpaper** page is that). The fourth is the machine
+/// under all of it: the energy policy that ties the compositor's effects to the
+/// power profile (see [`crate::energy`]).
 pub const TABS: &[Tab] = &[
     Tab {
         id: "osd",
@@ -492,8 +472,8 @@ pub const TABS: &[Tab] = &[
     Tab {
         id: "appearance",
         title: "Appearance",
-        blurb: "The desktop's three faces - the wallpaper, the lock screen and the login \
-                screen - and the picture they can share.",
+        blurb: "The desktop's two other faces - the lock screen and the login screen - \
+                and the picture they can share with the wallpaper.",
         sections: APPEARANCE,
     },
     Tab {
@@ -507,20 +487,12 @@ pub const TABS: &[Tab] = &[
 
 /// The **Appearance** tab: everything that is a picture rather than a program.
 ///
-/// One page per face, in the order a session meets them - the login screen before
-/// the wallpaper, the wallpaper behind the lock screen. All three can point at the
-/// same image, and the Wallpaper page's own buttons are how that is done in one
-/// click (see the settings element's `command`).
+/// One page per face - the login screen before the lock screen, the picture the
+/// desktop meets in that order. The wallpaper itself is *not* here: choosing one
+/// wants the pictures themselves, which is what the island's **Wallpaper** page
+/// is for (see `hypr-osd-island`'s `wallpaper` module). Both pages here can point
+/// at whatever that page is drawing, which is what their own buttons do.
 pub const APPEARANCE: &[Section] = &[
-    Section {
-        file: crate::wallpaper::FILE,
-        title: "Wallpaper",
-        icon: names::DISPLAY,
-        blurb: "hyprpaper: the picture behind every window, how it fills a screen, and \
-                the slideshow it can be.",
-        applies: Applies::Wallpaper,
-        settings: WALLPAPER,
-    },
     Section {
         file: crate::lock::FILE,
         title: "Lock screen",
@@ -560,10 +532,20 @@ pub const OSD: &[Section] = &[
         file: "island",
         title: "Island",
         icon: names::CLOCK,
-        blurb: "The panel that unfolds from the bar's clock: what is playing, the \
+        blurb: "The panel that unfolds from the bar's middle - the clock and the \
                 notifications, a calendar.",
         applies: Applies::Element,
         settings: ISLAND,
+    },
+    Section {
+        file: "notify",
+        title: "Notifications",
+        icon: names::BELL,
+        blurb: "The notification daemon: what it remembers and whether it may \
+                interrupt you. It draws nothing itself - a notification arrives \
+                as the bar's middle capsule extending (see the Bar page).",
+        applies: Applies::Element,
+        settings: NOTIFY,
     },
     Section {
         file: "stats",
@@ -1075,7 +1057,8 @@ const BAR: &[Setting] = &[
     // not drawn (see `Shows` in `hypr-osd-bar`).
     flag("show_apps", "Applications button", "The grid button at the far left, which opens the applications panel.", true),
     flag("show_workspaces", "Workspaces", "The row of workspace pills.", true),
-    flag("show_title", "Window title", "The focused window's title, beside the workspaces.", true),
+    flag("show_title", "Window mark", "The focused window's application icon, beside the workspaces (its title is the tooltip).", true),
+    flag("show_notify", "Notification badge", "The bell and the unread count in the middle capsule, up only while something waits.", true),
     flag("show_clock", "Clock", "The clock at the bar's right end: the time over the date.", true),
     flag("show_media", "Media", "The player in the middle of the bar - and the handle that unfolds the island popup.", true),
     flag("show_status", "Status", "The link, the sound and the battery - and the handle that unfolds the system popup.", true),
@@ -1083,7 +1066,6 @@ const BAR: &[Setting] = &[
     flag("show_minimised", "Put-away windows", "The windows you put away with SUPER + H, drawn in the tray's row.", true),
     flag("show_power", "Power button", "The session button, between the status pill and the clock.", true),
     number("workspaces", "Workspaces", "How many numbered workspaces the row keeps room for.", "5", 1, 30),
-    number("title_width", "Title width", "How much room the focused window's title may take before it is ellipsised.", "320", 60, 2000),
     number("media_width", "Track width", "How much room the player's track may take before it is ellipsised.", "340", 60, 2000),
     text("clock_format", "Clock format", "The clock's top line, in strftime terms - `%H:%M` or `%a %H:%M`.", "%H:%M"),
     text("date_format", "Date format", "The small line under the time; empty gives a one-line clock.", "%a, %b %d"),
@@ -1095,6 +1077,13 @@ const BAR: &[Setting] = &[
     millis("network_every_ms", "Network interval", "How often the status pill's link is re-read, in milliseconds.", "5000", 1000, 60000),
     millis("battery_every_ms", "Battery interval", "How often the battery is re-read, in milliseconds.", "30000", 1000, 300000),
     millis("resync_every_ms", "Resync interval", "The safety net for a socket or a follower going quiet, in milliseconds.", "5000", 1000, 60000),
+    // The notification preview. It is a *bar* setting rather than a daemon one,
+    // because the daemon no longer draws anything: a notification's moment on
+    // screen is the middle capsule extending and fading, and how long that
+    // interruption lasts belongs to the bar it interrupts.
+    millis("toast_ms", "Preview time", "How long a notification stays in the middle capsule. 0 turns the preview off - the badge still counts.", "5000", 0, 30000),
+    millis("toast_fade_ms", "Preview fade", "How long each of the preview's two fades takes, in milliseconds.", "220", 0, 2000),
+    number("toast_width", "Preview width", "How wide the preview's two lines may get. They also never grow past the capsule they sit in.", "280", 80, 800),
     text("volume_command", "Volume command", "The volume element the wheel asks, so one notch means one thing.", "hypr-osd-volume"),
     text("stats_command", "Popup command", "The element the status pill opens.", "hypr-osd-stats"),
     text("island_command", "Island command", "The element the player's hover opens.", "hypr-osd-island"),
@@ -1248,11 +1237,52 @@ const ISLAND: &[Setting] = &[
         0,
         5,
     ),
+    // The media page's two launch buttons. A command rather than a flag: the
+    // same player is a package on one machine (`spotify-launcher`) and a flatpak
+    // on the next, and a button that starts the wrong name is worse than one that
+    // is greyed out and says why.
     text(
-        "notifications_command",
-        "Notifications command",
-        "What the notification tile's buttons run (`swaync-client`).",
-        "swaync-client",
+        "spotify_command",
+        "Spotify command",
+        "The program the media page's Spotify button starts. A button whose program is \
+         not installed is drawn switched off.",
+        "spotify-launcher",
+    ),
+    text(
+        "vlc_command",
+        "VLC command",
+        "The program the media page's VLC button starts.",
+        "vlc",
+    ),
+];
+
+// --- the notification daemon -----------------------------------------------
+
+/// The daemon that owns `org.freedesktop.Notifications`: the store every other
+/// element reads, and the switch that silences the preview (see
+/// [`crate::notify`]).
+///
+/// Only two keys are left, and deliberately: the daemon **draws nothing**. It
+/// used to raise a card of its own, so it also owned the card's width, its
+/// lifetime and the bar geometry it hung below - all of which are now the bar's
+/// business (the notification's moment on screen is the middle capsule
+/// extending, see `toast_ms` on the Bar page). What a *daemon* still owns is how
+/// much it remembers and whether it should interrupt you at all.
+const NOTIFY: &[Setting] = &[
+    number(
+        "history_cap",
+        "History size",
+        "How many notifications the centre holds before the oldest is forgotten.",
+        "50",
+        1,
+        500,
+    ),
+    flag(
+        "dnd",
+        "Do not disturb",
+        "Keep new notifications in the centre without the bar's preview. The long press \
+         on the badge and the centre's switch flip the same key.",
+        false,
     ),
 ];
 
@@ -1588,91 +1618,6 @@ const SESSION: &[Setting] = &[
         "0.12",
         0.0,
         0.6,
-    ),
-];
-
-// --- the wallpaper ---------------------------------------------------------
-//
-// hyprpaper's config is `~/.config/hypr/hyprpaper.conf`, generated from
-// `~/.config/hypr-osd/wallpaper.conf` (see [`crate::wallpaper`]). Every option
-// hyprpaper 0.8 has is a row: the three splash knobs, `ipc`, and the wallpaper
-// block's `monitor`, `path`, `fit_mode`, `timeout`, `order` and `recursive` -
-// the last three turn a directory into a slideshow.
-
-pub const WALLPAPER: &[Setting] = &[
-    path_folder(
-        "path",
-        "Picture",
-        "The image hyprpaper draws, or a directory it walks as a slideshow (the folder \
-         button picks a directory). Empty keeps whatever ~/.config/hypr/hyprpaper.conf \
-         already names.",
-        crate::wallpaper::DEFAULT_PATH,
-    ),
-    choice(
-        "fit_mode",
-        "Fit mode",
-        "How the picture fills a screen: `cover` crops the overflow, `contain` letterboxes, \
-         `tile` repeats it, `fill` stretches it.",
-        crate::wallpaper::DEFAULT_FIT_MODE,
-        crate::wallpaper::FIT_MODES,
-    ),
-    text(
-        "monitor",
-        "Monitor",
-        "The output this block is for (e.g. `DP-1`); empty makes it the fallback for every \
-         output.",
-        crate::wallpaper::DEFAULT_MONITOR,
-    ),
-    number(
-        "timeout",
-        "Slide time",
-        "Seconds between pictures when `path` is a directory.",
-        crate::wallpaper::DEFAULT_TIMEOUT,
-        1,
-        86400,
-    ),
-    choice(
-        "order",
-        "Slide order",
-        "Walk the directory in `random` order; `(none)` keeps the file order.",
-        crate::wallpaper::DEFAULT_ORDER,
-        &["random"],
-    ),
-    flag(
-        "recursive",
-        "Recursive",
-        "Descend into subdirectories when `path` is a directory.",
-        crate::wallpaper::DEFAULT_RECURSIVE,
-    ),
-    flag(
-        "splash",
-        "Splash",
-        "Draw Hyprland's splash over a freshly loaded wallpaper. Read at start-up, so \
-         restart hyprpaper after changing it.",
-        crate::wallpaper::DEFAULT_SPLASH,
-    ),
-    number(
-        "splash_offset",
-        "Splash offset",
-        "How far up the splash sits.",
-        crate::wallpaper::DEFAULT_SPLASH_OFFSET,
-        0,
-        500,
-    ),
-    fraction(
-        "splash_opacity",
-        "Splash opacity",
-        "How opaque the splash is.",
-        crate::wallpaper::DEFAULT_SPLASH_OPACITY,
-        0.0,
-        1.0,
-    ),
-    flag(
-        "ipc",
-        "IPC",
-        "Let `hyprctl hyprpaper` talk to the daemon - which is how a new picture is applied \
-         without a restart. Read at start-up.",
-        crate::wallpaper::DEFAULT_IPC,
     ),
 ];
 
@@ -3246,6 +3191,7 @@ mod tests {
         for expected in [
             "bar",
             "island",
+            "notify",
             "stats",
             "bluetooth",
             "volume",
@@ -3403,7 +3349,6 @@ mod tests {
                 Applies::Element => panic!("{} is an element's page", section.title),
                 Applies::Energy => panic!("{} is an energy page", section.title),
                 Applies::Lock => panic!("{} is the lock screen's page", section.title),
-                Applies::Wallpaper => panic!("{} is the wallpaper's page", section.title),
                 Applies::Login => panic!("{} is the login screen's page", section.title),
                 Applies::Touch => panic!("{} is the touch page", section.title),
                 Applies::Shortcuts => panic!("{} is a list of keys", section.title),
@@ -3434,26 +3379,32 @@ mod tests {
         assert!(std::ptr::eq(system.sections, SYSTEM));
     }
 
-    /// The Appearance tab is the desktop's three faces - the wallpaper, the lock
-    /// screen and the login screen - and each is generated from its own file
-    /// rather than read by an element at start-up.
+    /// The Appearance tab is the desktop's two other faces - the lock screen and
+    /// the login screen - and each is generated from its own file rather than read
+    /// by an element at start-up. The wallpaper is the *island's* page: a picker
+    /// belongs where the pictures can be seen.
     #[test]
-    fn the_appearance_tab_holds_the_three_backgrounds() {
+    fn the_appearance_tab_holds_the_two_backgrounds() {
         let appearance = TABS
             .iter()
             .find(|tab| tab.id == "appearance")
             .expect("there is no Appearance tab");
         assert!(std::ptr::eq(appearance.sections, APPEARANCE));
         let applies: Vec<Applies> = APPEARANCE.iter().map(|section| section.applies).collect();
-        assert_eq!(
-            applies,
-            vec![Applies::Wallpaper, Applies::Lock, Applies::Login]
-        );
+        assert_eq!(applies, vec![Applies::Lock, Applies::Login]);
         let files: Vec<&str> = APPEARANCE.iter().map(|section| section.file).collect();
-        assert_eq!(files, vec!["wallpaper", "lock", "login"]);
-        assert!(std::ptr::eq(APPEARANCE[0].settings, WALLPAPER));
-        assert!(std::ptr::eq(APPEARANCE[1].settings, LOCK));
-        assert!(std::ptr::eq(APPEARANCE[2].settings, LOGIN));
+        assert_eq!(files, vec!["lock", "login"]);
+        assert!(std::ptr::eq(APPEARANCE[0].settings, LOCK));
+        assert!(std::ptr::eq(APPEARANCE[1].settings, LOGIN));
+        // The wallpaper has no page here any more: it belongs to the island,
+        // where a picture can be *looked at* while it is chosen.
+        assert!(
+            !TABS
+                .iter()
+                .flat_map(|tab| tab.sections.iter())
+                .any(|section| section.file == crate::wallpaper::FILE),
+            "the settings window still holds a wallpaper page"
+        );
     }
 
     /// The effect table and the page's switches name each other: every effect's

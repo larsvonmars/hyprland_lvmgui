@@ -1,0 +1,15 @@
+[package]
+name = "hypr-osd-notify"
+description = "The desktop's notification daemon: it owns org.freedesktop.Notifications, keeps the list its own panels read, and draws nothing (a notification's moment on screen is the bar's capsule extending)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hypr-osd-notify"
+path = "src/main.rs"
+
+[dependencies]
+hypr-osd-core.workspace = true
+gtk.workspace = true

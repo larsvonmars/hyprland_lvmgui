@@ -403,6 +403,9 @@ pub mod names {
         BELL => "bell",
         BELL_OFF => "bell-off",
         LIST => "list",
+        // The island's clipboard tray, and every plain-text copy in it (see
+        // `core::clipboard::Kind`).
+        CLIPBOARD => "clipboard",
         TRASH => "trash-2",
         CHEVRON_LEFT => "chevron-left",
         CHEVRON_RIGHT => "chevron-right",

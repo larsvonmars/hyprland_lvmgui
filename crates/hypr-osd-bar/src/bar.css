@@ -5,7 +5,7 @@
  * come from base.css, so this file is about the *pills* that sit in it.
  *
  * The bar this follows holds **three isolated pills**: one in the left corner
- * (the launcher, the workspaces and the focused window's title), the player in
+ * (the launcher, the workspaces and the focused window's application mark), the player in
  * the middle, and one in the right corner (the tray, the link/sound/battery
  * readings, the power button and the clock). Nothing sits between them - the
  * wallpaper showing through is what makes them read as three objects rather than
@@ -182,13 +182,22 @@ label.ws-capsule {
     box-shadow: 0 0 12px rgba(182, 231, 169, 0.35);
 }
 
-/* ---- the window title ------------------------------------------------------ */
-/* Quieter than the workspaces: it is context, not a control. It is plain text
- * inside the left cluster, whose fill is already the pill. */
-label.title {
+/* ---- the focused window's application ------------------------------------- */
+/* Quieter than the workspaces: it is context, not a control. The window's *name*
+ * is not drawn - the mark is what a glance reads, and the title is the tooltip -
+ * so this is a small square of air around a 14px picture inside the left
+ * cluster, whose fill is already the pill. */
+box.title {
     color: @fg_dim;
-    font-size: 12px;
     padding: 0 6px;
+}
+
+/* The stand-in for an application the icon theme has nothing for: the class's
+ * first letter, in the accent, exactly as the tray's put-away icons draw it. */
+box.title label.initial {
+    color: @accent;
+    font-size: 11px;
+    font-weight: 700;
 }
 
 /* ---- the applications button ---------------------------------------------- */
@@ -212,11 +221,33 @@ button.apps.panel-open {
     color: @accent;
 }
 
-/* ---- the clock (the last thing in the bar) -------------------------------- */
+/* ---- the centre (the clock, and the player when there is one) ------------- */
+/* The bar's middle is a tab like the two clusters: welded to the top edge,
+ * filled with the same material. The fill lives on this box rather than on the
+ * player, because the capsule has to stay when nothing is playing - the clock is
+ * what keeps it there, and the clock is also the only way into the island popup
+ * on a quiet machine (the pointer's arrival on either half unfolds it). */
+box.centre {
+    background-color: @bg;
+    background-image: linear-gradient(180deg, @bg_gradient, rgba(0, 0, 0, 0.12));
+    border-radius: 0 0 22px 22px;
+}
+
+/* While the island is unfolded the capsule glows in the accent, so the pill and
+ * the panel below it read as one object. */
+box.centre.panel-open {
+    box-shadow: 0 0 18px @glow;
+}
+
+box.centre.panel-open label.media-title {
+    color: @accent;
+}
+
+/* ---- the clock (the fixed half of the centre) ---------------------------- */
 /* Two lines in one target: the time over the date, the way the rice puts them at
- * its right end - no pill of its own, just the words on the cluster's surface,
- * so the bar closes on a reading rather than on a button. The type is a step
- * smaller than the player's, because the two lines have to fit the cluster. */
+ * its centre - no fill of its own, just the words on the capsule's surface, so
+ * the bar closes on a reading rather than on a button. The type is a step
+ * smaller than the player's, because the two lines have to fit beside it. */
 button.clock {
     padding: 0 10px;
     border-radius: 999px;
@@ -239,37 +270,108 @@ label.clock-date {
     color: @fg_dim;
 }
 
-/* ---- media ---------------------------------------------------------------- */
-/* The player, in the middle of the bar and the one pill that is about something
- * other than this machine - and the handle that unfolds the island popup, which
- * is why it is the only pill outside the two clusters. It is a tab too: welded
- * to the top edge like the clusters, with the cover at its left end. A player
- * with nothing to show keeps the glyph in that same slot, so the pill is the
- * same size either way. */
-button.media {
-    background-color: @bg;
-    background-image: linear-gradient(180deg, @bg_gradient, rgba(0, 0, 0, 0.12));
+/* ---- notifications -------------------------------------------------------- */
+/* The badge between the player and the clock: a bell and how many are waiting.
+ * It is absent until something arrives - a reading of "0" all day would be a
+ * pill nobody asked for - and it wears the accent, because it is the one thing
+ * on the bar that is asking to be looked at. A long press (or a right click)
+ * flips do-not-disturb, and the bell loses its accent when it is on. */
+button.notify {
+    padding: 0 9px;
+    border-radius: 999px;
+    color: @accent;
+}
+
+button.notify:hover {
+    background-color: @accent_tint;
+}
+
+button.notify label {
+    color: @accent;
+    font-weight: 700;
+}
+
+button.notify.dnd {
+    color: @fg_faint;
+}
+
+button.notify.dnd label {
+    color: @fg_faint;
+}
+
+/* ---- the notification preview -------------------------------------------- */
+/* The popup is the pill. When a notification arrives the capsule's fill *grows
+ * downwards* - the box below is the second row, under the player, the badge and
+ * the clock, and its height is animated by a frame callback (GTK CSS has no
+ * transitions on a size) - while the notification fades in inside it. Nothing
+ * here gives that row a colour of its own: it is the same fill as the capsule,
+ * so what the eye sees is the pill getting taller and the words appearing in the
+ * room it made.
+ *
+ * The row is one clipped box with the content top-aligned, so the words are
+ * *uncovered* downwards rather than sliding: the padding therefore lives on the
+ * content, never on the box around it. */
+box.toast {
+    background: none;
     border: none;
-    border-radius: 0 0 22px 22px;
-    padding: 6px 14px 6px 6px;
+    padding: 0;
     margin: 0;
+}
+
+box.toast-content {
+    padding: 1px 10px 5px 10px;
+}
+
+/* The sender's badge: its own icon when it sent one, its first letter when it
+ * did not. Drawn in a rounded slot so the row starts on something solid, like
+ * the player's cover does. */
+stack.toast-art {
+    background-color: @surface_h;
+    border-radius: 6px;
+}
+
+label.toast-letter {
+    font-size: 10px;
+    font-weight: 700;
+    color: @fg_dim;
+}
+
+/* Two lines in the space the clock uses for two: who is talking, in the accent
+ * and a step small - and what it says, which is the reading. */
+label.toast-app {
+    font-size: 9px;
+    font-weight: 600;
+    color: @accent;
+}
+
+label.toast-title {
+    font-size: 11px;
+    font-weight: 500;
     color: @fg;
 }
 
-/* The lift is the gradient's head warming up, not a new fill: the tab keeps its
- * shape and only brightens where the pointer is. */
-button.media:hover {
-    background-image: linear-gradient(180deg, @surface_h, rgba(255, 236, 224, 0.04));
+/* A critical notification is the one kind that has to be noticed, so its who-line
+ * takes the warning colour instead of the accent. Nothing else changes: it is
+ * still a preview in the bar, not an alarm. */
+box.toast.critical label.toast-app {
+    color: @crit;
 }
 
-/* While the island is unfolded the player glows in the accent, so the pill and
- * the panel below it read as one object. */
-button.media.panel-open {
-    box-shadow: 0 0 18px @glow;
-}
-
-button.media.panel-open label.media-title {
-    color: @accent;
+/* ---- media ---------------------------------------------------------------- */
+/* The player, in the middle of the bar and the one pill that is about something
+ * other than this machine. It is the guest half of the centre capsule: the fill
+ * belongs to the box around it, so the player is transparent and only lights up
+ * under the pointer - and it is absent whenever there is nothing to play, which
+ * is why the capsule cannot be the player alone. The cover sits at its left end;
+ * the clock follows it at the right. */
+box.centre button.media {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 999px;
+    padding: 6px 8px 6px 6px;
+    margin: 0;
+    color: @fg;
 }
 
 /* The cover is a picture in a rounded slot - the one place the bar shows an
@@ -461,6 +563,20 @@ window.osd.touch label.clock-time {
 
 window.osd.touch label.clock-date {
     font-size: 9px;
+}
+
+/* The preview is read at arm's length too, so its two lines go up with the
+ * bar's. The badge keeps its size: it is a mark, not a reading. */
+window.osd.touch box.toast-content {
+    padding: 1px 12px 6px 12px;
+}
+
+window.osd.touch label.toast-app {
+    font-size: 10px;
+}
+
+window.osd.touch label.toast-title {
+    font-size: 13px;
 }
 
 /* The tray's pictures are the target, so the button around one is only the

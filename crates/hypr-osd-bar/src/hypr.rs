@@ -48,9 +48,11 @@ pub struct Workspace {
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub workspaces: Vec<Workspace>,
-    /// The focused window's title, empty when there is none or it has none.
+    /// The focused window's title, empty when there is none or it has none. The
+    /// bar draws the *class*'s application mark and keeps this for the tooltip.
     pub title: String,
-    /// The focused window's class, for the tooltip.
+    /// The focused window's class: what the bar's mark is drawn from (see
+    /// `icons::paintable`), and the second line of the tooltip.
     pub class: String,
 }
 

@@ -16,7 +16,7 @@ fn main() -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id("com.schells2.osd.island-proto")
         .build();
-    app.connect_activate(|app| {
+    app.connect_activate(|_app| {
         let css = gtk::CssProvider::new();
         css.load_from_string(
             "window { background: #202020; }

@@ -236,6 +236,11 @@ pub struct StatsView {
     /// The gear at the header's right end: the settings window's trigger. Kept so
     /// it can wear the accent while that window is up.
     settings_button: gtk::Button,
+    /// What the close button runs. `main` owns the hover machine, so only `main`
+    /// can put the card away; the button is the pointer's way out of a panel
+    /// that was opened *pinned* (from the homescreen's rail, or `show`) and is
+    /// therefore not being watched by the pointer machine at all.
+    on_close: RefCell<Option<Rc<dyn Fn()>>>,
     /// The three gauges: one meter and one reading each.
     bars: [gtk::ProgressBar; 3],
     values: [gtk::Label; 3],
@@ -352,6 +357,13 @@ impl StatsView {
             settings_button.connect_clicked(move |_| sources::spawn(&command, &["toggle"]));
         }
         header.append(&settings_button);
+
+        // The close button. The panel is usually dismissed by the pointer leaving
+        // it (it unfolded from the status pill), but a *pinned* panel - `show`,
+        // or the homescreen's rail handing over - is not watched at all, and
+        // without this the only way out would be a terminal.
+        let close_button = icon_button(names::CLOSE, "Close");
+        header.append(&close_button);
 
         // ---- resources: three gauges in a row -------------------------------
         let (resources, resources_head) = tile("resources", names::CPU);
@@ -681,6 +693,7 @@ impl StatsView {
             root,
             chips,
             settings_button,
+            on_close: RefCell::new(None),
             bars: bars.try_into().expect("three gauges"),
             values: values.try_into().expect("three gauges"),
             updates_state,
@@ -731,8 +744,25 @@ impl StatsView {
             let view = view.clone();
             button.connect_clicked(move |_| view.refresh_soon(600));
         }
+        {
+            let view = view.clone();
+            close_button.connect_clicked(move |_| view.close());
+        }
         view.wire();
         view
+    }
+
+    /// Install how the card is put away. `main` owns the hover machine, the
+    /// surface and the state flag, so the view only runs the hook.
+    pub fn on_close(&self, hook: Rc<dyn Fn()>) {
+        *self.on_close.borrow_mut() = Some(hook);
+    }
+
+    /// Put the panel away - what the header's close button runs.
+    fn close(&self) {
+        if let Some(hook) = self.on_close.borrow().as_ref() {
+            hook();
+        }
     }
 
     /// Install what to run shortly after an action changed something. `main`
@@ -786,7 +816,7 @@ impl StatsView {
         });
 
         connect_chip(&self.radio_toggle, self.me(), move |view| {
-            sources::set_radio(!view.last.borrow().radio);
+            hardware::set_radio(!view.last.borrow().radio);
             view.refresh_soon(600);
         });
 

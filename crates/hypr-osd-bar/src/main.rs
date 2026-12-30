@@ -100,7 +100,10 @@ use gtk::prelude::*;
 use hypr_osd_core::hardware::{self as sources, Battery, Network, Volume};
 use hypr_osd_core::hover::Side;
 use hypr_osd_core::mpris::{self, Track};
-use hypr_osd_core::{css, monitors, run, state, touch, Config, Content, Opts, Osd, Placement};
+use hypr_osd_core::notify;
+use hypr_osd_core::{
+    css, monitors, run, state, timer, touch, Config, Content, Opts, Osd, Placement,
+};
 
 use view::BarView;
 
@@ -136,11 +139,9 @@ const DEFAULT_MARGIN_X: i32 = 0;
 /// How many numbered workspaces the row keeps room for, so a workspace you have
 /// never visited is still clickable.
 const DEFAULT_WORKSPACES: i32 = 5;
-/// How much room the window title may take before it is ellipsised.
-const DEFAULT_TITLE_WIDTH: i32 = 320;
-/// How much room the player pill's track may take before it is ellipsised. It is
-/// the bar's centre child, so the cap is what keeps a long title from pushing the
-/// two ends apart.
+/// How much room the player pill's track may take before it is ellipsised. It
+/// shares the bar's centre capsule with the clock, so the cap is what keeps a
+/// long title from pushing the two ends apart.
 const DEFAULT_MEDIA_WIDTH: i32 = 340;
 const DEFAULT_BATTERY: &str = "BAT1";
 const DEFAULT_ADAPTER: &str = "ADP1";
@@ -151,6 +152,18 @@ const DEFAULT_CLOCK_FORMAT: &str = "%H:%M";
 /// clock.
 const DEFAULT_DATE_FORMAT: &str = "%a, %b %d";
 const DEFAULT_TICK_MS: u64 = 1000;
+
+/// How long a notification preview stays in the middle capsule, how long each of
+/// its two fades takes, and how wide its words may get.
+///
+/// The preview has a lifetime of the bar's own, not the sender's: the daemon
+/// keeps the notification in the centre for as long as it is waiting, so what
+/// this number controls is how long the bar *interrupts* you with it. Zero turns
+/// the preview off entirely (the badge still counts). The width is a cap on the
+/// two lines, not a slot: the fill grows to whatever the text needs, up to it.
+const DEFAULT_TOAST_MS: u64 = 5000;
+const DEFAULT_TOAST_FADE_MS: u64 = 220;
+const DEFAULT_TOAST_WIDTH: i32 = 280;
 
 /// How often the three panel flags are read, while the bar is up.
 ///
@@ -184,10 +197,15 @@ pub struct Shows {
     pub apps: bool,
     /// The workspace row.
     pub workspaces: bool,
-    /// The focused window's title.
+    /// The focused window's application mark (its title is the tooltip).
     pub title: bool,
-    /// The clock at the right end. It is a reading: the player in the middle is
-    /// the island popup's handle.
+    /// The notification badge in the middle capsule - the bell and the count,
+    /// up only while something waits.
+    pub notify: bool,
+    /// The clock in the middle of the bar, beside the player (or on its own while
+    /// nothing plays). It is a reading - but with the player it shares the
+    /// capsule that unfolds the island popup, so hiding it takes the handle with
+    /// it whenever the machine is quiet.
     pub clock: bool,
     /// The media pill (what is playing) - and the handle that unfolds the island
     /// popup. Hiding it takes that popup's trigger with it.
@@ -212,6 +230,7 @@ impl Shows {
             apps: config.bool("show_apps", true),
             workspaces: config.bool("show_workspaces", true),
             title: config.bool("show_title", true),
+            notify: config.bool("show_notify", true),
             clock: config.bool("show_clock", true),
             media: config.bool("show_media", true),
             status: config.bool("show_status", true),
@@ -229,6 +248,7 @@ impl Shows {
             ("apps", self.apps),
             ("workspaces", self.workspaces),
             ("title", self.title),
+            ("notify", self.notify),
             ("media", self.media),
             ("minimised", self.minimised),
             ("tray", self.tray),
@@ -258,7 +278,6 @@ pub struct Settings {
     /// Which parts of the bar are drawn (see [`Shows`]).
     shows: Shows,
     workspaces: i32,
-    title_width: i32,
     media_width: i32,
     battery: String,
     adapter: String,
@@ -267,6 +286,12 @@ pub struct Settings {
     clock_format: String,
     date_format: String,
     tick: Duration,
+    /// The notification preview in the middle capsule: how long it stays, how
+    /// long each fade takes, and how wide its words may get (see
+    /// `DEFAULT_TOAST_MS`).
+    toast_ms: u64,
+    toast_fade_ms: u64,
+    toast_width: i32,
     volume_every: u64,
     network_every: u64,
     battery_every: u64,
@@ -275,7 +300,6 @@ pub struct Settings {
     /// desktop already has, and every one of them is replaceable: the bar only
     /// ever *runs* them, so pointing one elsewhere is a config line.
     island_command: String,
-    notifications_command: String,
     volume_command: String,
     session_command: String,
     /// The system popup the status pill unfolds. The pill asks it to open - on
@@ -301,7 +325,6 @@ impl Settings {
             output: Some(config.string("output", "")).filter(|output| !output.is_empty()),
             shows: Shows::load(config),
             workspaces: config.i32("workspaces", DEFAULT_WORKSPACES).max(0),
-            title_width: config.i32("title_width", DEFAULT_TITLE_WIDTH).max(40),
             media_width: config.i32("media_width", DEFAULT_MEDIA_WIDTH).max(40),
             battery: config.string("battery", DEFAULT_BATTERY),
             adapter: config.string("adapter", DEFAULT_ADAPTER),
@@ -310,6 +333,11 @@ impl Settings {
             clock_format: config.string("clock_format", DEFAULT_CLOCK_FORMAT),
             date_format: config.string("date_format", DEFAULT_DATE_FORMAT),
             tick: config.millis("tick_ms", DEFAULT_TICK_MS),
+            toast_ms: config.millis("toast_ms", DEFAULT_TOAST_MS).as_millis() as u64,
+            toast_fade_ms: config
+                .millis("toast_fade_ms", DEFAULT_TOAST_FADE_MS)
+                .as_millis() as u64,
+            toast_width: config.i32("toast_width", DEFAULT_TOAST_WIDTH).max(80),
             volume_every: config
                 .millis("volume_every_ms", DEFAULT_VOLUME_EVERY_MS)
                 .as_millis() as u64,
@@ -323,7 +351,6 @@ impl Settings {
                 .millis("resync_every_ms", DEFAULT_RESYNC_EVERY_MS)
                 .as_millis() as u64,
             island_command: config.string("island_command", "hypr-osd-island"),
-            notifications_command: config.string("notifications_command", "swaync-client"),
             volume_command: config.string("volume_command", "hypr-osd-volume"),
             session_command: config.string("session_command", "hypr-osd-session"),
             stats_command: config.string("stats_command", "hypr-osd-stats"),
@@ -406,6 +433,19 @@ fn main() -> glib::ExitCode {
     // has to be able to hand out views before `build` has even returned: it is
     // `run` that asks for the first one (see `Content::PerOutput`).
     let bars = Rc::new(Bars::new(settings.clone()));
+
+    // The notification badge. One request at start-up and one per `Changed` -
+    // the daemon pushes, so the bar never polls for it, and a daemon that is not
+    // running leaves the badge absent (which is the truth).
+    {
+        let weak = Rc::downgrade(&bars);
+        bars.client.on_changed(move || {
+            if let Some(bars) = weak.upgrade() {
+                read_notifications(&bars);
+            }
+        });
+    }
+    read_notifications(&bars);
 
     // One monitor's bar, as the shell asks for it: once per output at start-up,
     // and again whenever a screen appears.
@@ -644,6 +684,10 @@ fn main() -> glib::ExitCode {
 /// battery for up to half a minute.
 struct Bars {
     settings: Rc<Settings>,
+    /// The notification daemon, read over its own interface: the count and DND
+    /// state the middle badge wears. One client for the session, shared by every
+    /// bar's view (the badge has to be the same on both screens).
+    client: notify::Client,
     /// The shell, so the heartbeat can ask which bars are still on screen (see
     /// [`Bars::keep_tray`]).
     osd: RefCell<Weak<Osd>>,
@@ -666,6 +710,14 @@ struct Bars {
     tray_output: RefCell<Option<String>>,
     /// How many heartbeats have happened, for the "every N ticks" intervals.
     ticks: Cell<u64>,
+    /// The newest notification the bar has already announced - or, on the first
+    /// answer of the session, quietly taken note of (see [`preview`]). `None`
+    /// until the daemon has answered once.
+    announced: Cell<Option<u32>>,
+    /// When the preview comes out of the capsule again. One timer for the bar,
+    /// re-armed per notification, because only the newest one is ever shown -
+    /// the ones it pushed out had their moment.
+    toast: Rc<timer::Timer>,
     /// Whether the cache has been filled yet (see [`Bars::adopt`]).
     warm: Cell<bool>,
     /// The tablet state the bars were last laid out for. `None` until the shell
@@ -681,7 +733,8 @@ struct Bars {
 /// sitting empty until the next tick.
 #[derive(Default)]
 struct Paint {
-    /// The workspace row and the focused window's title.
+    /// The workspace row and the focused window (its class draws the mark, its
+    /// title is the tooltip).
     hypr: hypr::Snapshot,
     /// The windows the bar has put away, in the order the tray draws them (see
     /// [`minimise`]).
@@ -707,6 +760,20 @@ struct Paint {
     /// for "this machine has no wireless card".
     network: Option<Result<Option<Network>, ()>>,
     battery: Option<Battery>,
+    /// What the notification daemon last said. `None` until its first answer:
+    /// a bar with no daemon shows no badge, which is the truth.
+    notifications: Option<notify::State>,
+    /// The notification the middle capsule is currently extending to show, and
+    /// the screen it belongs on (there is a bar on every output, and a
+    /// notification is news on one of them).
+    toast: Option<Toast>,
+}
+
+/// One notification on its way through the capsule.
+struct Toast {
+    item: notify::Item,
+    /// The connector whose bar shows it.
+    output: String,
 }
 
 impl Bars {
@@ -722,6 +789,7 @@ impl Bars {
             .unwrap_or_default();
         Bars {
             settings,
+            client: notify::Client::new(),
             osd: RefCell::new(Weak::new()),
             views: RefCell::new(BTreeMap::new()),
             paint: RefCell::new(Paint::default()),
@@ -730,6 +798,8 @@ impl Bars {
             tray_home,
             tray_output: RefCell::new(None),
             ticks: Cell::new(0),
+            announced: Cell::new(None),
+            toast: Rc::new(timer::Timer::new()),
             warm: Cell::new(false),
             tablet: Cell::new(None),
         }
@@ -753,7 +823,12 @@ impl Bars {
     /// The bar for one output - what the shell's per-output factory calls, once
     /// for every screen that gets one.
     fn adopt(&self, connector: &str) -> Rc<BarView> {
-        let view = Rc::new(BarView::new(&self.settings, connector, self.tablet()));
+        let view = Rc::new(BarView::new(
+            &self.settings,
+            connector,
+            self.tablet(),
+            self.client.clone(),
+        ));
 
         // The tray goes on exactly one bar; see [`Bars::new`] for which. Until it
         // has a home, any bar that comes up takes it - unless the screen it
@@ -921,9 +996,9 @@ impl Bars {
     ///
     /// The flags are files because each panel is a separate process (see
     /// `state`), and this is their fast clock: the bar has to answer within a few
-    /// frames of the island starting to unfold. Everything else about the panels
-    /// - the accent on the pill that opened one - rides the heartbeat with the
-    /// rest (see [`Bars::tick`]).
+    /// frames of the island starting to unfold. Everything else about the panels,
+    /// such as the accent on the pill that opened one, rides the heartbeat with
+    /// the rest (see [`Bars::tick`]).
     fn watch_panels(&self, island: bool, status: bool, apps: bool) {
         {
             let paint = self.paint.borrow();
@@ -966,7 +1041,7 @@ impl Bars {
     }
 
     /// Read what Hyprland knows about windows: the workspace row, the focused
-    /// window's title, and what is put away.
+    /// window and what is put away.
     ///
     /// `event` is the event that caused the read, or `None` for "not because of
     /// an event" (the `refresh` verb, the heartbeat, a key press). Only an event
@@ -1008,7 +1083,8 @@ impl Bars {
     ///
     /// The icons are re-read here rather than left to the event stream: the icon
     /// arriving with the key press is the feedback the press deserves, and the
-    /// title pill moves on too, because the focus has moved to another window.
+    /// application mark moves on too, because the focus has moved to another
+    /// window.
     fn minimise(&self) -> Result<String, String> {
         let message = minimise::minimise(&mut self.memory.borrow_mut())?;
         self.refresh_hypr(None);
@@ -1121,12 +1197,17 @@ impl Bars {
     /// `tick_ms` in the config rather than the interval. The whole tick changes
     /// the cache and then repaints **once**, so a bar can never be caught showing
     /// half of an update, and every bar shows the same half of nothing.
-    fn tick(&self) {
+    fn tick(self: &Rc<Self>) {
         let count = self.ticks.get() + 1;
         self.ticks.set(count);
         let settings = self.settings.clone();
         let due = |interval: u64| every(count, interval, settings.tick);
         let resync = due(settings.resync_every);
+
+        // The notification badge's safety net: `Changed` is the real mechanism,
+        // and this is what recovers from a daemon that restarted (its name owner
+        // changed) without the bar having heard the signal.
+        read_notifications(self);
 
         // Read before the repaint (see [`Bars::read_hypr`]): a resync is the
         // safety net for an event socket that quietly died, so it reads exactly
@@ -1304,6 +1385,14 @@ impl Bars {
                 }
             ),
             format!(
+                "clock      {}",
+                if paint.date.is_empty() {
+                    paint.clock.clone()
+                } else {
+                    format!("{} · {}", paint.clock, paint.date)
+                }
+            ),
+            format!(
                 "media      {}",
                 paint
                     .media
@@ -1314,6 +1403,43 @@ impl Bars {
                         if paint.playing { "" } else { " (paused)" }
                     ))
                     .unwrap_or_else(|| "nothing playing".to_string())
+            ),
+            format!(
+                "notified   {}",
+                match &paint.notifications {
+                    None => "no daemon (is hypr-osd-notify running?)".to_string(),
+                    Some(state) if state.count() == 0 => format!(
+                        "nothing waiting, dnd {}",
+                        if state.dnd { "on" } else { "off" }
+                    ),
+                    Some(state) => {
+                        let now = notify::now_seconds();
+                        let newest = state
+                            .latest()
+                            .map(|item| format!(" · newest {} · {}", item.app, item.age(now)))
+                            .unwrap_or_default();
+                        format!(
+                            "{} waiting, dnd {}{newest}",
+                            state.count(),
+                            if state.dnd { "on" } else { "off" }
+                        )
+                    }
+                }
+            ),
+            // What the middle capsule is doing with a notification right now -
+            // the line that answers "why did the pill not extend".
+            format!(
+                "preview    {}",
+                match &paint.toast {
+                    None => format!("idle (toast_ms = {} of bar.conf)", self.settings.toast_ms),
+                    Some(toast) => format!(
+                        "{} on {} · {} · shown for {} ms",
+                        toast.item.app,
+                        toast.output,
+                        toast.item.title(),
+                        self.settings.toast_ms
+                    ),
+                }
             ),
             // The three parts of the combined status pill, on their own lines:
             // they are read on three different clocks, so a line each is the only
@@ -1403,6 +1529,100 @@ impl Bars {
     }
 }
 
+/// Ask the notification daemon for its list and repaint the badge from the
+/// answer. Asynchronous, so a daemon that is slow (or not there) never parks the
+/// bar's main loop - the lesson the status pill taught (see the module docs).
+fn read_notifications(bars: &Rc<Bars>) {
+    let client = bars.client.clone();
+    let bars = bars.clone();
+    client.state(move |answer| {
+        let Some(answer) = answer else {
+            return;
+        };
+        // The heartbeat asks once a second as well as on `Changed`, so a badge
+        // cannot be left stale by a missed signal - but a repaint only happens
+        // when the answer actually moved.
+        let moved = bars.paint.borrow().notifications.as_ref() != Some(&answer);
+        if moved {
+            bars.edit(|paint| paint.notifications = Some(answer.clone()));
+        }
+        // The preview is decided on every answer rather than only on a moved
+        // one: a repaint of the same list still has to be able to *end* a
+        // preview, and the newest id is the only thing that matters here.
+        preview(&bars, &answer);
+    });
+}
+
+/// Announce the newest notification in the middle capsule - the popup, in the
+/// pill rather than under it.
+///
+/// Three things decide whether a preview happens, and each of them is a
+/// deliberate silence:
+///
+/// - **the first answer of the session** is a look at what was already waiting,
+///   not news. A bar that starts while the centre holds ten notifications must
+///   not flash the newest of them as if it had just arrived, so that answer only
+///   records which id it saw.
+/// - **do not disturb** silences the preview and nothing else. The notification
+///   still arrives, still counts on the badge and still shows in the centre; the
+///   bar just does not interrupt you about it - which is the whole point of the
+///   switch.
+/// - **the sender's `expire_timeout` is not consulted.** The daemon ignores it
+///   on purpose (a notification no longer disappears), so the time the bar shows
+///   it is the bar's own `toast_ms`. `0` turns the preview off without touching
+///   the badge.
+///
+/// The preview goes on the bar of the screen the notification arrived on - the
+/// focused one, since that is where the user is looking, else the configured
+/// output, else whichever bar exists.
+fn preview(bars: &Rc<Bars>, state: &notify::State) {
+    let Some(latest) = state.latest().cloned() else {
+        // An empty store is a real answer, and it is how the bar learns there is
+        // nothing to have announced: a session that starts with no notifications
+        // must still preview the first one that arrives. `Some(0)` rather than
+        // `None`, because `None` means "no answer yet" - which would swallow that
+        // first notification as if it had been waiting all along.
+        bars.announced.set(Some(0));
+        return;
+    };
+    let announced = bars.announced.get();
+    if announced.is_none() {
+        bars.announced.set(Some(latest.id));
+        return;
+    }
+    if announced == Some(latest.id) {
+        return;
+    }
+    bars.announced.set(Some(latest.id));
+    if state.dnd {
+        return;
+    }
+    let settings = bars.settings.clone();
+    if settings.toast_ms == 0 {
+        return;
+    }
+    let Some(output) = monitors::focused_connector()
+        .or_else(|| settings.output.clone())
+        .or_else(|| bars.views.borrow().keys().next().cloned())
+    else {
+        return;
+    };
+
+    // The timer is armed *before* the preview is put in hand, so a `toast_ms` of
+    // one frame cannot end up with a preview that nothing ever takes away.
+    let ending = bars.clone();
+    bars.toast
+        .arm(Duration::from_millis(settings.toast_ms), move || {
+            ending.edit(|paint| paint.toast = None);
+        });
+    bars.edit(|paint| {
+        paint.toast = Some(Toast {
+            item: latest,
+            output,
+        })
+    });
+}
+
 /// Paint one bar from the cached values.
 fn apply(view: &BarView, paint: &Paint) {
     view.render_hypr(&paint.hypr);
@@ -1413,6 +1633,15 @@ fn apply(view: &BarView, paint: &Paint) {
     view.set_apps_open(paint.apps_open);
     view.set_panel(panel_from(paint));
     view.render_media(paint.media.as_ref(), paint.playing);
+    view.render_notifications(paint.notifications.as_ref());
+    // Only the bar of the screen the notification arrived on extends: every
+    // other bar is painted with "nothing" for it, which is what takes a preview
+    // away when the screen it was on is no longer the one in front.
+    let preview = paint
+        .toast
+        .as_ref()
+        .filter(|toast| toast.output == view.connector());
+    view.render_toast(preview.map(|toast| &toast.item));
     view.set_volume(paint.volume);
     if let Some(network) = paint.network.clone() {
         view.set_network(network);

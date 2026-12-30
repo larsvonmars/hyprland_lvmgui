@@ -54,6 +54,13 @@ impl Origin {
         hover::panel_rect(self.monitor, self.bar, self.side, size)
     }
 
+    /// The card's top edge - one gap under the bar, whichever side it hangs on.
+    /// The size is not part of it, which is why the neck can be worked out before
+    /// the card has been measured.
+    fn card_top(&self) -> f64 {
+        self.card((0.0, 0.0)).y
+    }
+
     /// The visible card's rectangle in the tap catcher's monitor coordinates.
     pub fn hole(&self, size: (f64, f64)) -> Hole {
         let rect = self.card(size);
@@ -70,8 +77,21 @@ struct Movement {
     from: Rect,
     to: Rect,
     started: Instant,
-    opening: bool,
+    /// What the movement is *for*: the opening and closing morphs fade the
+    /// content, while a page resize keeps it fully drawn.
+    motion: Motion,
+    duration: Duration,
     on_finish: Option<Box<dyn FnOnce()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Motion {
+    Opening,
+    Closing,
+    /// The panel stayed up but its page (and so its size) changed: the card
+    /// travels from the old size to the new one, with the content drawn at full
+    /// opacity inside it.
+    Resizing,
 }
 
 #[derive(Default)]
@@ -96,7 +116,12 @@ impl Island {
     pub fn new(content: &impl IsA<gtk::Widget>) -> Rc<Self> {
         let content = content.clone().upcast::<gtk::Widget>();
         content.set_halign(gtk::Align::Fill);
-        content.set_valign(gtk::Align::End);
+        // `Fill`, not `End`: the body is the shape the morphing card draws, and
+        // the content's slot inside it is the *card* (the neck above it is the
+        // piece that joins the pill). Filling the slot puts the first row on the
+        // card's top edge whatever the content measures itself at - a bottom
+        // anchor turns any disagreement into a band of empty card under the bar.
+        content.set_valign(gtk::Align::Fill);
         content.set_margin_start(CARD_PAD_X);
         content.set_margin_end(CARD_PAD_X);
         content.set_margin_bottom(CARD_PAD_Y);
@@ -181,22 +206,113 @@ impl Island {
         self.move_to(&origin, from, to, false, Some(Box::new(on_finish)));
     }
 
+    /// Size the body to the shape it sits in, and put the content under the bar.
+    ///
+    /// Two numbers, and both are the difference between a card and a card with a
+    /// hole at the top: the body has to be exactly the shape it fills (it is
+    /// bottom-anchored, so it cannot stretch itself), and the content's first row
+    /// has to start at the *card's* top edge - the neck above it is the piece of
+    /// the shape that joins the pill to the panel.
+    ///
+    /// Every path that changes the size goes through here, `refresh` included:
+    /// the content grows while the panel is open, and a body left at the size it
+    /// had when the panel unfolded is dead space nobody asked for.
+    fn fit(&self, origin: &Origin, target: Rect) {
+        let neck = (origin.card_top() - origin.pill_shape(1.0).y)
+            .max(0.0)
+            .round() as i32;
+        self.content.set_margin_top(neck + CARD_PAD_Y);
+        self.body.set_size_request(
+            target.width.round().max(1.0) as i32,
+            target.height.round().max(1.0) as i32,
+        );
+    }
+
     /// Follow a content resize or a changed bar without replaying the open morph.
     pub fn refresh(&self, origin: &Origin) {
         let hot_width = fallback_width(origin);
         let target = self.target(origin, hot_width);
+        // The content can grow while the panel is up - a device row arrives, a
+        // name wraps, a second player joins the list - and the body has to grow
+        // with it. The body sits at the *bottom* of the shape, so a size left over
+        // from the last `move_to` would not show as a shape that was simply short:
+        // it would show as a band of empty card between the bar and the first row.
         let mut state = self.state.borrow_mut();
         if let Some(movement) = state.movement.as_mut() {
-            movement.to = if movement.opening {
-                target
-            } else {
-                origin.pill_shape(hot_width)
+            movement.to = match movement.motion {
+                Motion::Opening | Motion::Resizing => target,
+                Motion::Closing => origin.pill_shape(hot_width),
             };
+            // A page resize owns the body for the length of its movement: it
+            // re-fits to the shape's *interpolated* size every frame, and a fit
+            // to the final size here would show one frame of a content laid out
+            // for a card that does not exist yet.
+            if movement.motion != Motion::Resizing {
+                self.fit(origin, target);
+            }
         } else {
+            self.fit(origin, target);
             state.current = Some(target);
             drop(state);
             self.place(target);
         }
+    }
+
+    /// Travel from the size the card has to the size its content now asks for.
+    ///
+    /// This is the page change's morph: the island stays open, the content is
+    /// already laid out at its final size (the two pages crossfade inside it),
+    /// and only the card's rectangle travels - which is what makes "the
+    /// homescreen grows into the calendar" read as one movement instead of the
+    /// card snapping wider while the page fades in.
+    ///
+    /// `on_finish` runs once the card has arrived (the tap catcher refits its
+    /// hole with it, so a finger-opened panel never has a dim over the card
+    /// while the card is still growing).
+    pub fn resize_to(
+        self: &Rc<Self>,
+        origin: &Origin,
+        duration: Duration,
+        on_finish: Option<Box<dyn FnOnce()>>,
+    ) {
+        let hot_width = fallback_width(origin);
+        let to = self.target(origin, hot_width);
+        let from = self.state.borrow().current.unwrap_or(to);
+        self.cancel();
+        self.prepare(origin);
+        // The body starts at the size the card *has*: the movement re-fits it to
+        // the interpolated shape every frame, so the content is laid out for the
+        // window it is actually in rather than for one that is still arriving.
+        self.fit(origin, from);
+        self.state.borrow_mut().origin = Some(*origin);
+        if !animations_enabled() || from == to || duration.is_zero() {
+            self.state.borrow_mut().current = Some(to);
+            self.place(to);
+            self.body.set_opacity(1.0);
+            if let Some(on_finish) = on_finish {
+                on_finish();
+            }
+            return;
+        }
+
+        self.place(from);
+        self.body.set_opacity(1.0);
+        self.state.borrow_mut().movement = Some(Movement {
+            from,
+            to,
+            started: Instant::now(),
+            motion: Motion::Resizing,
+            duration,
+            on_finish,
+        });
+        let me = Rc::downgrade(self);
+        let timer = glib::timeout_add_local(FRAME, move || {
+            let Some(island) = me.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            island.step()
+        });
+        self.state.borrow_mut().timer = Some(timer);
     }
 
     /// The visible card's rectangle for the tap catcher.
@@ -205,22 +321,35 @@ impl Island {
     }
 
     fn card_size(&self) -> (f64, f64) {
-        let min_width = self.state.borrow().min_width;
-        let content_width = self
-            .content
-            .measure(gtk::Orientation::Horizontal, -1)
-            .1
-            .max(min_width)
-            .max(1);
-        let content_height = self
-            .content
-            .measure(gtk::Orientation::Vertical, content_width)
-            .1
-            .max(1);
+        let (content_width, content_height) = self.content_size();
         (
             f64::from(content_width + 2 * CARD_PAD_X),
             f64::from(content_height + 2 * CARD_PAD_Y),
         )
+    }
+
+    /// The content's own size, without the padding a card puts around it.
+    ///
+    /// `measure` answers with the widget's margins already in it, and the island
+    /// pads through margins (see [`Island::new`]) - so they are taken back out
+    /// here and put on again as the card's own `CARD_PAD_*`. Leaving them in is
+    /// what a band of empty surface between the bar and the first row *is*: the
+    /// content's top margin carries the whole neck as well, so the card grew by
+    /// the neck and the content stayed where it was.
+    fn content_size(&self) -> (i32, i32) {
+        let min_width = self.state.borrow().min_width;
+        let margin_x = self.content.margin_start() + self.content.margin_end();
+        let margin_y = self.content.margin_top() + self.content.margin_bottom();
+        let width = (self.content.measure(gtk::Orientation::Horizontal, -1).1 - margin_x)
+            .max(min_width)
+            .max(1);
+        let height = (self
+            .content
+            .measure(gtk::Orientation::Vertical, width + margin_x)
+            .1
+            - margin_y)
+            .max(1);
+        (width, height)
     }
 
     fn target(&self, origin: &Origin, hot_width: f64) -> Rect {
@@ -236,28 +365,14 @@ impl Island {
         on_finish: Option<Box<dyn FnOnce()>>,
     ) {
         self.cancel();
-        self.shape.set_visible(true);
-        self.shape.remove_css_class("from-left");
-        self.shape.remove_css_class("from-centre");
-        self.shape.remove_css_class("from-right");
-        self.shape.add_css_class(match origin.side {
-            Side::Left => "from-left",
-            Side::Centre => "from-centre",
-            Side::Right => "from-right",
-        });
-        self.body.set_halign(match origin.side {
-            Side::Left => gtk::Align::Start,
-            Side::Centre => gtk::Align::Center,
-            Side::Right => gtk::Align::End,
-        });
+        self.prepare(origin);
 
-        let card = origin.card(self.card_size());
-        let neck = (card.y - origin.pill_shape(1.0).y).max(0.0).round() as i32;
-        self.content.set_margin_top(neck + CARD_PAD_Y);
-        self.body.set_size_request(
-            to.width.round().max(1.0) as i32,
-            to.height.round().max(1.0) as i32,
-        );
+        // The body keeps the *expanded* size whichever way the shape is going:
+        // the content is laid out once, and a fold clips it with the shrinking
+        // shape where squeezing it through a relayout would rewrap it on the way
+        // out. `to` alone is the pill when the panel closes, so the union with
+        // the card is what "expanded" means here.
+        self.fit(origin, union(to, origin.card(self.card_size())));
 
         self.state.borrow_mut().origin = Some(*origin);
         if !animations_enabled() || from == to {
@@ -276,7 +391,12 @@ impl Island {
             from,
             to,
             started: Instant::now(),
-            opening,
+            motion: if opening {
+                Motion::Opening
+            } else {
+                Motion::Closing
+            },
+            duration: if opening { OPEN_TIME } else { CLOSE_TIME },
             on_finish,
         });
         let me = Rc::downgrade(self);
@@ -289,8 +409,26 @@ impl Island {
         self.state.borrow_mut().timer = Some(timer);
     }
 
+    /// Put the shape on the side it travels from, and line the body up with it.
+    fn prepare(&self, origin: &Origin) {
+        self.shape.set_visible(true);
+        self.shape.remove_css_class("from-left");
+        self.shape.remove_css_class("from-centre");
+        self.shape.remove_css_class("from-right");
+        self.shape.add_css_class(match origin.side {
+            Side::Left => "from-left",
+            Side::Centre => "from-centre",
+            Side::Right => "from-right",
+        });
+        self.body.set_halign(match origin.side {
+            Side::Left => gtk::Align::Start,
+            Side::Centre => gtk::Align::Center,
+            Side::Right => gtk::Align::End,
+        });
+    }
+
     fn step(&self) -> glib::ControlFlow {
-        let (from, to, elapsed, opening) = {
+        let (from, to, elapsed, motion, duration, origin) = {
             let state = self.state.borrow();
             let Some(movement) = state.movement.as_ref() else {
                 return glib::ControlFlow::Break;
@@ -299,19 +437,32 @@ impl Island {
                 movement.from,
                 movement.to,
                 movement.started.elapsed(),
-                movement.opening,
+                movement.motion,
+                movement.duration,
+                state.origin,
             )
         };
-        let duration = if opening { OPEN_TIME } else { CLOSE_TIME };
         let part = (elapsed.as_secs_f64() / duration.as_secs_f64()).clamp(0.0, 1.0);
         let eased = ease_out_cubic(part);
-        self.place(between(from, to, eased));
-        let opacity = if opening {
-            ((part - 0.16) / 0.46).clamp(0.0, 1.0)
-        } else {
-            (1.0 - part / 0.42).clamp(0.0, 1.0)
-        };
-        self.body.set_opacity(opacity);
+        let rect = between(from, to, eased);
+        if motion == Motion::Resizing {
+            // The body follows the shape frame by frame: the card's content is
+            // laid out for the size the card is at, which is what makes the
+            // movement read as the window growing rather than the page sliding
+            // under a jumpy frame.
+            if let Some(origin) = origin {
+                self.fit(&origin, rect);
+            }
+        }
+        self.place(rect);
+        if motion != Motion::Resizing {
+            let opacity = match motion {
+                Motion::Opening => ((part - 0.16) / 0.46).clamp(0.0, 1.0),
+                Motion::Closing => (1.0 - part / 0.42).clamp(0.0, 1.0),
+                Motion::Resizing => 1.0,
+            };
+            self.body.set_opacity(opacity);
+        }
         if part < 1.0 {
             return glib::ControlFlow::Continue;
         }
@@ -325,8 +476,14 @@ impl Island {
                 .take()
                 .and_then(|mut movement| movement.on_finish.take())
         };
+        if motion == Motion::Resizing {
+            if let Some(origin) = origin {
+                self.fit(&origin, to);
+            }
+        }
         self.place(to);
-        self.body.set_opacity(if opening { 1.0 } else { 0.0 });
+        self.body
+            .set_opacity(if motion == Motion::Closing { 0.0 } else { 1.0 });
         if let Some(on_finish) = on_finish {
             on_finish();
         }
@@ -416,7 +573,6 @@ mod tests {
                 margin_top: 0.0,
                 margin_x: 0.0,
                 gap: 6.0,
-                shadow_pad: 18.0,
             },
             monitor: Rect {
                 x: 100.0,

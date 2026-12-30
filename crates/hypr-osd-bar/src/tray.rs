@@ -471,8 +471,11 @@ fn attach_item(state: &Rc<RefCell<State>>, registered: &str, proxy: gio::DBusPro
         let state = state.clone();
         let registered = registered.clone();
         proxy.connect_local("g-signal", false, move |values| {
-            // The payload is (sender, signal name, parameters).
-            let signal = values.get(1).and_then(|value| value.get::<String>().ok());
+            // A signal closure's values start with the *instance*, so `g-signal`
+            // arrives as (proxy, sender, signal name, parameters) - the name is
+            // the third slot. (Index 1 is the sender, which is always this item's
+            // own unique name and never a signal name.)
+            let signal = values.get(2).and_then(|value| value.get::<String>().ok());
             if matches!(
                 signal.as_deref(),
                 Some("NewIcon" | "NewStatus" | "NewTitle" | "NewToolTip" | "NewAttentionIcon")

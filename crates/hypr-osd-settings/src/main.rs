@@ -111,7 +111,7 @@ const DEFAULT_TERMINAL: &str = "kitty";
 /// forwarder of the process that was still going away (see [`Panel::restart`]).
 const RESTART_ATTEMPTS: i32 = 5;
 
-/// The height of a page's picture banner (the Wallpaper and Login screen pages).
+/// The height of the Login screen page's picture banner.
 const PREVIEW_HEIGHT: i32 = 150;
 
 /// What the config file resolved to.
@@ -378,19 +378,11 @@ impl Panel {
         match section.applies {
             Applies::Displays => fields.extend(display_fields(&config, &displays)),
             Applies::Shortcuts => {}
-            // The three Appearance pages carry their own buttons as well as their
-            // rows: "use this picture for the lock screen" is not a key, it is an
-            // action on another page's file, and the same for the login screen and
-            // for the daemon restart a splash change needs. They sit at the top
-            // (or right under the picture, on the Wallpaper page) so they are
-            // above the fold - a page of eighty rows hides anything at its end.
-            Applies::Wallpaper => {
-                fields.extend(fields_of(&config, section, live));
-                let action_at = fields.len().min(1);
-                fields.insert(action_at, wallpaper_actions());
-                let state_at = (action_at + 1).min(fields.len());
-                fields.insert(state_at, wallpaper_state());
-            }
+            // Both Appearance pages carry their own buttons as well as their rows:
+            // "use this picture for the lock screen" is not a key, it is an action
+            // on another page's file, and the same for the login screen. They sit
+            // at the top so they are above the fold - a page of eighty rows hides
+            // anything at its end.
             Applies::Lock => {
                 fields.extend(fields_of(&config, section, live));
                 fields.insert(0, lock_actions());
@@ -415,11 +407,11 @@ impl Panel {
             match section.applies {
                 Applies::Element | Applies::Energy => PageAction::Restart,
                 Applies::Compositor | Applies::Displays => PageAction::Apply,
-                // The lock screen and the two other faces are *generated*: there
-                // is no element to restart and no compositor to hand a document
+                // The lock screen and the login screen are *generated*: there is
+                // no element to restart and no compositor to hand a document
                 // to, so the chip writes the file again (which is what a change
                 // does too - it is there for a file or the theme edited by hand).
-                Applies::Lock | Applies::Wallpaper | Applies::Login => PageAction::Write,
+                Applies::Lock | Applies::Login => PageAction::Write,
                 // The touch page has no generated file and no single element to
                 // restart: every element reads `touch.conf` at its own start-up,
                 // so the page says that instead of offering a chip that would
@@ -441,7 +433,6 @@ impl Panel {
         } else {
             self.clear_arrangement();
             match section.applies {
-                Applies::Wallpaper => self.image_banner(Some(wallpaper::current_path(&config))),
                 Applies::Login => {
                     let rendered = login::image_path();
                     let path = if config.bool("render", login::DEFAULT_RENDER) && rendered.is_file()
@@ -547,9 +538,9 @@ impl Panel {
         )
     }
 
-    /// The picture at the top of the Wallpaper and Login screen pages: the file
-    /// itself, its name and its size. A settings page about a picture should show
-    /// it - "is this the wallpaper I meant" is not a question a path answers well.
+    /// The picture at the top of the Login screen page: the file itself, its name
+    /// and its size. A settings page about a picture should show it - "is this the
+    /// background I meant" is not a question a path answers well.
     ///
     /// A directory is a slideshow to hyprpaper, so its first picture is what the
     /// banner draws, captioned as a slideshow rather than with one picture's size.
@@ -786,23 +777,9 @@ impl Panel {
         // The lock screen has no daemon to restart either: the variables are
         // rewritten as the value is written, and hyprlock reads them at the next
         // lock - which is why that page needs no chip to make a change take
-        // effect. The wallpaper and the login screen are generated the same way;
-        // the wallpaper is also handed to the running hyprpaper at once.
+        // effect. The login screen is generated the same way.
         if self.page().applies == Applies::Lock && self.page().file == file {
             self.regenerate();
-        }
-        if self.page().applies == Applies::Wallpaper && self.page().file == file {
-            if let Err(error) = self.apply_wallpaper() {
-                eprintln!("hypr-osd-settings: {error}");
-            }
-            // A new picture is the whole point of this page: draw it again so the
-            // banner above the rows is the one just chosen.
-            if key == "path" {
-                let me = Rc::clone(self);
-                glib::timeout_add_local_once(Duration::ZERO, move || {
-                    me.show_section(me.section.get());
-                });
-            }
         }
         if self.page().applies == Applies::Login && self.page().file == file {
             self.write_login();
@@ -852,13 +829,6 @@ impl Panel {
                 self.regenerate();
                 self.show_section(self.section.get());
             }
-            // The wallpaper's file and the login screen's theme are generated the
-            // same way, and the wallpaper is handed to hyprpaper's IPC as well.
-            Applies::Wallpaper => {
-                if let Err(error) = self.apply_wallpaper() {
-                    eprintln!("hypr-osd-settings: {error}");
-                }
-            }
             Applies::Login => self.write_login(),
             // The window's own page has no chip at all (see `show_section`).
             Applies::Element | Applies::Energy if page.file != ELEMENT => self.restart(page.file),
@@ -888,51 +858,6 @@ impl Panel {
                 eprintln!("hypr-osd-settings: {error}");
             }
         }
-    }
-
-    /// Write hyprpaper's config and hand the picture to the running daemon.
-    ///
-    /// The write makes the file right for the next start; the IPC makes the
-    /// screen right now. `splash` and `ipc` are read once at start-up, which is
-    /// what the page's own **Restart** button is for.
-    fn apply_wallpaper(&self) -> Result<(), String> {
-        let path = wallpaper::write()?;
-        let cfg = Config::load(wallpaper::FILE);
-        if let Some(argument) = wallpaper::ipc_argument(&cfg) {
-            if !hardware::run("hyprctl", &["hyprpaper", "wallpaper", &argument]) {
-                self.note(
-                    format!(
-                        "wrote {}; hyprpaper did not answer the IPC request",
-                        path.display()
-                    ),
-                    true,
-                );
-                return Ok(());
-            }
-        }
-        self.note(
-            format!("wrote {} and set the wallpaper", path.display()),
-            false,
-        );
-        Ok(())
-    }
-
-    /// Stop hyprpaper and start it again, so the settings read at start-up -
-    /// `splash` and `ipc` - take effect.
-    fn restart_wallpaper(&self) {
-        // `-x` matches the exact name; the sleep lets the name and the output
-        // device go before the replacement asks for them (starting a second
-        // hyprpaper while the first still runs leaves two daemons, not a
-        // replacement).
-        hardware::launch(
-            "sh",
-            &[
-                "-c",
-                "pkill -x hyprpaper >/dev/null 2>&1; sleep 0.3; \
-                 setsid hyprpaper >/dev/null 2>&1 &",
-            ],
-        );
-        self.note("restarting hyprpaper", false);
     }
 
     /// Write the login screen's `theme.conf` and render its background.
@@ -1004,50 +929,37 @@ impl Panel {
         );
     }
 
-    /// Point another face at the wallpaper this page shows: the lock screen's
-    /// `wallpaper` key, the login screen's `background` key, or both.
-    fn use_image(self: &Rc<Self>, lock_screen: bool, login_screen: bool) {
+    /// Point the lock screen at the wallpaper hyprpaper draws: the `wallpaper`
+    /// key of `lock.conf` becomes the picture the island's Wallpaper page chose.
+    ///
+    /// The island can do the same thing in one click (its page has a Lock chip);
+    /// this stays because the Lock screen page is where somebody looking at the
+    /// lock screen's own picture will reach for it.
+    fn lock_use_wallpaper(self: &Rc<Self>) {
         let picture = wallpaper::current_path(&Config::load(wallpaper::FILE));
         if picture.trim().is_empty() {
-            self.note("no picture to share: choose one first", true);
+            self.note(
+                "no picture to share: choose one on the island's Wallpaper page",
+                true,
+            );
             return;
         }
-        // The lock screen and the greeter both draw a *still*: a slideshow
-        // directory is shared as its first picture, not as a path neither program
-        // can read.
+        // The lock screen draws a *still*: a slideshow directory is shared as its
+        // first picture, not as a path hyprlock cannot read.
         let still = still_picture(&picture);
-        let mut wrote = Vec::new();
-        if lock_screen {
-            let path = Config::load(lock::FILE).path;
-            match config::edit_value(&path, "wallpaper", Some(&still)) {
-                Ok(()) => {
-                    self.regenerate();
-                    wrote.push("lock screen");
-                }
-                Err(error) => eprintln!(
+        let path = Config::load(lock::FILE).path;
+        match config::edit_value(&path, "wallpaper", Some(&still)) {
+            Ok(()) => {
+                self.regenerate();
+                self.note(format!("{still} is now behind the lock screen"), false);
+            }
+            Err(error) => {
+                self.note(format!("failed: {error}"), true);
+                eprintln!(
                     "hypr-osd-settings: cannot write {}: {error}",
                     path.display()
-                ),
+                );
             }
-        }
-        if login_screen {
-            let path = Config::load(login::FILE).path;
-            match config::edit_value(&path, "background", Some(&still)) {
-                Ok(()) => {
-                    self.write_login();
-                    wrote.push("login screen");
-                }
-                Err(error) => eprintln!(
-                    "hypr-osd-settings: cannot write {}: {error}",
-                    path.display()
-                ),
-            }
-        }
-        if !wrote.is_empty() {
-            self.note(
-                format!("{still} is now behind the {}", wrote.join(" and ")),
-                false,
-            );
         }
         // Deferred by one turn of the loop: this runs inside the button's own
         // click handler, and the button is about to be removed by the redraw.
@@ -1112,9 +1024,7 @@ impl Panel {
     /// bar's status pill made.
     fn command(self: &Rc<Self>, id: &str) {
         match id {
-            "use-lock" | "lock-use-wallpaper" => return self.use_image(true, false),
-            "use-login" => return self.use_image(false, true),
-            "use-everywhere" => return self.use_image(true, true),
+            "lock-use-wallpaper" => return self.lock_use_wallpaper(),
             "follow-wallpaper" => return self.follow_wallpaper(),
             "check-lock" => {
                 *self.lock_check.borrow_mut() = lock::check();
@@ -1122,14 +1032,6 @@ impl Panel {
                 glib::timeout_add_local_once(Duration::ZERO, move || {
                     me.show_section(me.section.get());
                 });
-                return;
-            }
-            "restart-wallpaper" => return self.restart_wallpaper(),
-            "apply-wallpaper" => {
-                if let Err(error) = self.apply_wallpaper() {
-                    self.note(format!("failed: {error}"), true);
-                    eprintln!("hypr-osd-settings: {error}");
-                }
                 return;
             }
             "render-login" => return self.write_login(),
@@ -1401,12 +1303,10 @@ impl Panel {
             self.apply()?;
         }
         // A lock screen value is live too, by the same mechanism: write the file,
-        // regenerate what is written from it. The wallpaper and the login screen
-        // are generated the same way, and the wallpaper is applied through
-        // hyprpaper's IPC at once.
+        // regenerate what is written from it. The login screen is generated the
+        // same way.
         match page.applies {
             Applies::Lock => self.regenerate(),
-            Applies::Wallpaper => self.apply_wallpaper()?,
             Applies::Login => self.write_login(),
             _ => {}
         }
@@ -1664,9 +1564,8 @@ fn group(section: &Section) -> &str {
         // The lock screen is grouped by its own name too: `lock`, which is both
         // the page's file and what the verbs call it.
         Applies::Lock => section.file,
-        // The two other faces are the same shape: the file name is what `keys`,
-        // `set` and `choices` call them.
-        Applies::Wallpaper => section.file,
+        // The login screen is the same shape: the file name is what `keys`,
+        // `set` and `choices` call it.
         Applies::Login => section.file,
         // A list of keys has no file of ours; its own name is what the verbs call
         // it (`keys shortcuts`). The touch page's file is its own name too
@@ -1819,30 +1718,6 @@ fn info_field(label: &str, value: String, help: &str) -> Field {
     }
 }
 
-/// Whether the wallpaper daemon is there and answering, which is the first thing
-/// to know when a picture change seems to do nothing.
-fn wallpaper_state() -> Field {
-    let (value, help) = if wallpaper::running() {
-        (
-            "running".to_string(),
-            "hyprpaper is up: a picture change is applied through its IPC at once.",
-        )
-    } else if wallpaper::installed() {
-        (
-            "installed, not running".to_string(),
-            "hyprpaper is installed but no daemon is up. Start it (`hyprpaper`), or use \
-             Restart - a picture change writes a config nobody is reading until then.",
-        )
-    } else {
-        (
-            "not installed".to_string(),
-            "hyprpaper is not on this machine (`sudo pacman -S hyprpaper`), so there is \
-             nothing to draw the wallpaper.",
-        )
-    };
-    info_field("hyprpaper", value, help)
-}
-
 /// The login screen's two readings: whether the installed theme still carries what
 /// this page writes, and what the rendered background came out as.
 fn login_state() -> Vec<Field> {
@@ -1866,55 +1741,6 @@ fn login_state() -> Vec<Field> {
         ),
     ]
 }
-
-/// The Wallpaper page's own buttons: the one place the three faces are pointed at
-/// the same picture from.
-///
-/// They are actions rather than settings because none of them is a value in *this*
-/// page's file: "use this picture for the lock screen" writes `lock.conf`, and
-/// "use it for the login screen" writes `login.conf` - which is exactly why the
-/// page cannot express it as a switch.
-fn wallpaper_actions() -> Field {
-    Field {
-        key: "actions".to_string(),
-        key_label: None,
-        heading: None,
-        label: "Use for".to_string(),
-        help: "Point another face of the desktop at the picture above - the lock screen, the \
-               login screen, or both. `Follow wallpaper` on the Lock screen page undoes it."
-            .to_string(),
-        default: None,
-        kind: Kind::Actions(&WALLPAPER_ACTIONS),
-        value: String::new(),
-        is_default: false,
-        current: None,
-        choices: Vec::new(),
-        keycap: None,
-    }
-}
-
-const WALLPAPER_ACTIONS: [catalogue::Command; 4] = [
-    catalogue::Command {
-        id: "use-lock",
-        label: "Lock",
-        icon: names::LOCK,
-    },
-    catalogue::Command {
-        id: "use-login",
-        label: "Login",
-        icon: names::MONITOR,
-    },
-    catalogue::Command {
-        id: "use-everywhere",
-        label: "Everywhere",
-        icon: names::LINK,
-    },
-    catalogue::Command {
-        id: "restart-wallpaper",
-        label: "Restart",
-        icon: names::ROTATE_CW,
-    },
-];
 
 /// The Lock screen page's buttons: the two ways to relate it to the wallpaper.
 fn lock_actions() -> Field {
@@ -2479,10 +2305,6 @@ fn inherited_path(section: &Section, config: &Config, key: &str, value: &str) ->
         return None;
     }
     match (section.file, key) {
-        (wallpaper::FILE, "path") => {
-            let path = wallpaper::current_path(config);
-            (!path.is_empty()).then_some(path)
-        }
         (lock::FILE, "wallpaper") => lock::wallpaper(),
         (login::FILE, "background") => login::source(config),
         _ => None,
@@ -2947,31 +2769,35 @@ mod tests {
         // An element's page, by its file or its title, in either case...
         assert_eq!(page_index("bar", 0), Some((0, 0)));
         assert_eq!(page_index("Bar", 0), Some((0, 0)));
-        assert_eq!(page_index("system popup", 0), Some((0, 2)));
-        assert_eq!(page_index("bluetooth", 0), Some((0, 3)));
-        assert_eq!(page_index("Bluetooth manager", 0), Some((0, 3)));
+        assert_eq!(page_index("notify", 0), Some((0, 2)));
+        assert_eq!(page_index("Notifications", 0), Some((0, 2)));
+        assert_eq!(page_index("system popup", 0), Some((0, 3)));
+        assert_eq!(page_index("bluetooth", 0), Some((0, 4)));
+        assert_eq!(page_index("Bluetooth manager", 0), Some((0, 4)));
         // ...a number inside the tab that is showing...
         assert_eq!(page_index("1", 0), Some((0, 0)));
         assert_eq!(page_index("11", 0), Some((0, 10)));
         assert_eq!(page_index("12", 0), Some((0, 11)));
         assert_eq!(page_index("13", 0), Some((0, 12)));
         assert_eq!(page_index("14", 0), Some((0, 13)));
-        assert_eq!(page_index("15", 0), None);
+        assert_eq!(page_index("15", 0), Some((0, 14)));
+        assert_eq!(page_index("16", 0), None);
         assert_eq!(page_index("0", 0), None);
-        // The Appearance tab is the desktop's three faces, in the order a session
-        // meets them.
-        assert_eq!(page_index("wallpaper", 0), Some((2, 0)));
-        assert_eq!(page_index("lock", 0), Some((2, 1)));
-        assert_eq!(page_index("Lock screen", 0), Some((2, 1)));
-        assert_eq!(page_index("login", 0), Some((2, 2)));
-        assert_eq!(page_index("Login screen", 0), Some((2, 2)));
+        // The Appearance tab is the desktop's two other faces, in the order a
+        // session meets them. The wallpaper is the island's page, not a tab here.
+        assert_eq!(page_index("wallpaper", 0), None);
+        assert_eq!(page_index("lock", 0), Some((2, 0)));
+        assert_eq!(page_index("Lock screen", 0), Some((2, 0)));
+        assert_eq!(page_index("login", 0), Some((2, 1)));
+        assert_eq!(page_index("Login screen", 0), Some((2, 1)));
+        assert_eq!(page_index("3", 2), None);
         // The machine's touch page is named by the file every element reads, and
         // the list of keys is a page like any other though it has no config file
         // of its own.
-        assert_eq!(page_index("touch", 0), Some((0, 12)));
-        assert_eq!(page_index("Touch", 0), Some((0, 12)));
-        assert_eq!(page_index("shortcuts", 0), Some((0, 13)));
-        assert_eq!(page_index("Shortcuts", 0), Some((0, 13)));
+        assert_eq!(page_index("touch", 0), Some((0, 13)));
+        assert_eq!(page_index("Touch", 0), Some((0, 13)));
+        assert_eq!(page_index("shortcuts", 0), Some((0, 14)));
+        assert_eq!(page_index("Shortcuts", 0), Some((0, 14)));
         // ...and a Hyprland page by its option group, its title, or the file all
         // of them share. The Display page comes first, and "desktop" names it
         // because it is the first page that shares that file.

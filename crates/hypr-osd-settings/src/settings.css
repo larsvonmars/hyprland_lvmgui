@@ -335,9 +335,10 @@ popover.arrange-pop button.arrange-pop-primary:disabled {
     border-color: @border_soft;
 }
 
-/* The picture at the top of the Wallpaper and Login screen pages. The rounding
- * is on the picture itself, and `set_overflow(Hidden)` is what clips the texture
- * to it. */
+/* The picture at the top of the Login screen page. The rounding is on the
+ * picture itself, and `set_overflow(Hidden)` is what clips the texture to it.
+ * (The wallpaper has no page here any more: the island's Wallpaper page is
+ * where a picture is chosen, and it draws its own.) */
 picture.preview {
     border-radius: 10px;
     background-color: @surface;

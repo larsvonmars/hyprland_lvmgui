@@ -7,9 +7,9 @@ The **bar** is the piece of furniture: a GTK4 layer-shell surface across the top
 of **every** screen — one surface per output, kept in step with the compositor's
 monitor list, so plugging a screen in grows a bar onto it and unplugging one
 takes that bar away (`output = eDP-1` in `bar.conf` narrows it back down to a
-single screen). It holds the workspaces, the focused window's title, what is
-playing, the tray, the network, the volume, the battery, the clock and the power
-button. It reads the system itself — Hyprland's own sockets, MPRIS, the session
+single screen). It holds the workspaces, the focused window's application mark, the
+clock and what is playing, the tray, the network, the volume, the battery and the
+power button. It reads the system itself — Hyprland's own sockets, MPRIS, the session
 bus, `wpctl`, sysfs — with no helper scripts and no module configuration, which
 is the point: the data, the layout and the colours belong to one program, so they
 cannot disagree with each other. It replaced waybar on this desktop (see
@@ -25,8 +25,9 @@ own it while they are up (see [How it works](#how-it-works)).
 
 | Element | Binary | What it does |
 | --- | --- | --- |
-| The bar | `hypr-osd-bar` | Workspaces, window title, media, tray (the application indicators **and** the windows you have put away), the combined status pill (link, sound, battery), clock and the power button, across the top of every screen - in **three isolated pills**: one in the left corner, the player in the middle, one in the right corner. **Every part can be switched off** (the settings window's Bar page, or the `show_*` keys in `bar.conf`), so the bar can be anything from all of it to a clock and a status pill. Hovering the player unfolds the island popup below it, hovering (or clicking) the status pill at the right end unfolds the system popup, and the same on the grid button at the left end unfolds the applications panel. `SUPER + H` puts the focused window away, `SUPER + SHIFT + H` brings the last one back. |
-| Island popup | `hypr-osd-island` | What is playing (cover, title, artist, progress with click-to-seek, shuffle/previous/play/next/repeat, the player's own volume and a chip per player), the notification hub, and a calendar — the panel that comes out of the bar's clock. |
+| The bar | `hypr-osd-bar` | Workspaces, the focused window's application mark, clock and media, tray (the application indicators **and** the windows you have put away), the combined status pill (link, sound, battery) and the power button, across the top of every screen - in **three isolated pills**: one in the left corner, the clock (with the player beside it when something plays) in the middle, one in the right corner. **Every part can be switched off** (the settings window's Bar page, or the `show_*` keys in `bar.conf`), so the bar can be anything from all of it to a clock and a status pill. Hovering the middle capsule unfolds the island popup below it - the clock is what keeps that handle on the bar when nothing is playing - hovering (or clicking) the status pill at the right end unfolds the system popup, and the same on the grid button at the left end unfolds the applications panel. `SUPER + H` puts the focused window away, `SUPER + SHIFT + H` brings the last one back. |
+| Island popup | `hypr-osd-island` | The desktop's **homescreen**, the panel that comes out of the bar's middle: a rail of its own pages (Home, Media, Wallpaper, Calendar, Notifications, Clips), a greeting and the clock, six quick switches (Wi-Fi, bluetooth, do-not-disturb, sound, microphone, power profile), the player, the notification hub, a calendar you can page and the machine's CPU/RAM/temperature meters — and, along the bottom edge, the other cards (System, Sound, Bluetooth, Settings). Its **notification centre** page lists every notification, with the sender's own buttons, and its **Wallpaper** page chooses the desktop's background from a grid of pictures, one per output. |
+| Notifications | `hypr-osd-notify` | The **notification daemon**: it owns `org.freedesktop.Notifications`, so `notify-send` and every application that raises a notification is answered here. It **draws nothing itself** — a notification's moment on screen is the bar's middle capsule *extending* for a few seconds, with the notification fading in inside it — but it keeps the list the bar's badge and the island's centre page read, and holds the do-not-disturb switch. It replaces `swaync` (`install.sh` takes swaync out of the autostart) — see [Notifications](#notifications). |
 | System popup | `hypr-osd-stats` | CPU, memory and temperature as gauges, the pending updates, the bluetooth radios **with the devices they know** (power, visibility, connect, disconnect, pair, forget, scan, battery and signal readouts) and the switches: the wireless link, the sound, the power profile, presentation mode, brightness and the keyboard layout — the panel that comes out of the bar's status pill. Its header's **gear** opens the settings window, and the bluetooth tile's **Manage** chip opens the bluetooth manager. |
 | Bluetooth manager | `hypr-osd-bluetooth` | Every device BlueZ knows — paired and merely nearby — with its kind, battery and link quality, the one action that fits its state (connect, disconnect, pair, forget), a filter, a scan and the controller's power and visibility switches. The card the system popup's bluetooth tile opens instead of a terminal full of `bluetoothctl` — see [Bluetooth manager](#bluetooth-manager). |
 | Volume card | `hypr-osd-volume` | Speaker glyph, draggable slider and percentage for the default sink. Owns the volume step for `XF86Audio{RaiseVolume,LowerVolume,Mute}`. |
@@ -36,7 +37,7 @@ own it while they are up (see [How it works](#how-it-works)).
 | Workspace overview | `hypr-osd-overview` | The whole desktop as a picture of itself: every workspace as a chip, every window as a real thumbnail in its own shape, scaled to fit one screen. `SUPER + SHIFT + TAB`. |
 | Launcher | `hypr-osd-launcher` | A search card in the middle of the screen: it matches the applications installed on the machine (names, generic names, keywords, categories) and the files in your own directories, and opens the selected one. `SUPER + SPACE`. Replaces the Tauri/Next.js [`linux-launchpad`](../linux-launchpad) — see [Launcher](#launcher). |
 | Applications panel | `hypr-osd-apps` | Every application installed on the machine, as a grid of tiles with a drawer list down the side (and a **Pinned** one), searched through the same field the launcher has. The old launchpad's main window, rebuilt as a card and opened by hovering the **grid button at the bar's left end** (the pointer leaving it closes it again) — see [Applications panel](#applications-panel). |
-| Settings | `hypr-osd-settings` | Every setting this desktop has, in one window, under four tabs: **Hypr OSD** (a page per element of this collection, plus the Shortcuts list), **Hyprland** (a page per area of the compositor itself — display, general, decoration, input, animations, misc) and **Appearance** (the wallpaper, the lock screen and the login screen, with file choosers and a one-click "use this picture everywhere") and **System** (the energy policy, with the machine's live power data). A control per key, the `.conf` file rewritten as you change it, and the Hyprland ones handed to the compositor at once. Opened by the **gear at the right end of the system popup's header** — see [Settings](#settings). |
+| Settings | `hypr-osd-settings` | Every setting this desktop has, in one window, under four tabs: **Hypr OSD** (a page per element of this collection, plus the Shortcuts list), **Hyprland** (a page per area of the compositor itself — display, general, decoration, input, animations, misc) and **Appearance** (the lock screen and the login screen, with file choosers) and **System** (the energy policy, with the machine's live power data). The wallpaper has no page here any more: choosing one is the island's **Wallpaper** page, where the pictures can be seen. A control per key, the `.conf` file rewritten as you change it, and the Hyprland ones handed to the compositor at once. Opened by the **gear at the right end of the system popup's header** — see [Settings](#settings). |
 | Energy saving | `hypr-osd-energy` | A headless daemon that drops the compositor's expensive effects — animations, blur, shadows, opacity, dimming, rounded corners — while the machine is in a saving power profile, and puts the machine's own values back when it is not. The policy is the settings window's **System** tab; the machine's live profile, CPU and battery are the data that page shows. |
 
 This desktop's own machine is a Surface Pro 7, so everything here is also built
@@ -59,6 +60,9 @@ crates/
                        the two ways to run a command without blocking
   hypr-osd-bar/        the bar, and the StatusNotifier tray host it carries
   hypr-osd-island/     the popup that unfolds from the player pill
+  hypr-osd-notify/     element #11: the notification daemon (owns
+                       org.freedesktop.Notifications: the list the bar's preview
+                       and the island's centre read - headless, it draws nothing)
   hypr-osd-stats/      the system popup under the status pill
   hypr-osd-bluetooth/ element #10: the bluetooth manager (the popup's Manage chip)
   hypr-osd-volume/     element #1: the volume card
@@ -79,7 +83,7 @@ scripts/
 configs/
   theme.css            the palette: every colour of this desktop
   hyprpaper.conf       the wallpaper template (the file itself is generated by
-                       the Wallpaper page)
+                       the island's Wallpaper page)
   hyprlock.conf        the lock screen: a reference copy of the *generated*
                        config, with the reasoning behind each number
   hypridle.conf        idle timers: lock, blank the panel, sleep
@@ -153,10 +157,10 @@ What it does:
 | `~/.config/hypr/hyprland.lua` | one appended line: `require("osd")` (backup: `hyprland.lua.bak`), then `hyprctl reload` |
 | `~/.config/hypr/hyprland.lua` | waybar's autostart commented out, and waybar stopped (backup: `hyprland.lua.bak-waybar`) — see [Waybar](#waybar) |
 | `~/.config/hypr/hyprland.lua` | `require("launchpad")` commented out, and the old launcher daemon stopped, because `SUPER + SPACE` now belongs to `hypr-osd-launcher` (backup: `hyprland.lua.bak-launchpad`) — see [Launcher](#launcher) |
-| `~/.config/hypr-osd/wallpaper.conf` | the **Wallpaper** page's keys — hyprpaper's own options, as `key = value`, edited by the settings window (only created when you change something) |
+| `~/.config/hypr-osd/wallpaper.conf` | the island's **Wallpaper** page's keys — hyprpaper's own options, one picture per output (`monitor.<output> = …`), and the `library` of folders it browses, as `key = value` (only created when you change something) |
 | `~/.config/hypr-osd/lock.conf` | the **Lock screen** page's keys: every knob hyprlock has for the screen, edited by the settings window (only created if missing) |
 | `~/.config/hypr-osd/login.conf` | the **Login screen** page's keys: SDDM's picture, rendering and palette, edited by the settings window (only created when you change something) |
-| `~/.config/hypr/hyprpaper.conf` | **generated** from `~/.config/hypr-osd/wallpaper.conf` by the Wallpaper page; the installer writes the template only when hyprpaper is installed and the file is missing |
+| `~/.config/hypr/hyprpaper.conf` | **generated** from `~/.config/hypr-osd/wallpaper.conf` by the island's Wallpaper page (one wallpaper block per output); the installer writes the template only when hyprpaper is installed and the file is missing |
 | `~/.config/hypr/hyprlock.conf` | **generated** by `hypr-osd-lock-vars` from `theme.css` and `~/.config/hypr-osd/lock.conf` — the whole lock screen, palette included. A hand-written file from before that is backed up once (`hyprlock.conf.bak-handwritten`). See [Lock screen](#lock-screen) |
 | `~/.config/hypr/sddm-theme/theme.conf` | **generated** from `~/.config/hypr-osd/login.conf` by the Login screen page, beside the rendered `images/background.jpg` — see [Login screen](#login-screen) |
 | `~/.config/hypr/hypridle.conf` | idle timers — only when `hypridle` is installed, and only if the file is missing |
@@ -177,11 +181,12 @@ installer also reports; see [How it works](#how-it-works).
 Requirements: Hyprland ≥ 0.55 (Lua config), GTK4, `gtk4-layer-shell`, a Rust
 toolchain; at runtime `wpctl` (PipeWire/WirePlumber) and `hyprctl`. The bar reads a
 few more things and simply leaves a pill out when one is missing: `iw` (the
-network pill), `playerctl` (the media pill), `swaync-client` (the island's
-notification hub) and `wpctl` (the volume pill). The island's notification *rows*
-are read off the session bus with `busctl` (systemd ≥ 257), because swaync
-publishes no list of them — without it the tile keeps its count and buttons and
-loses the rows. The installer reports which of them it cannot find.
+network pill), `playerctl` (the media pill) and `wpctl` (the volume pill).
+Notifications are the collection's own: `hypr-osd-notify` owns
+`org.freedesktop.Notifications` itself, so there is no `swaync`/`dunst`/`mako` to
+install — and the installer takes swaync out of the autostart if it finds it,
+because only one process can own that name. The installer reports which of the
+optional tools it cannot find.
 
 ```sh
 sudo pacman -S --needed base-devel pkgconf gtk4 gtk4-layer-shell rust
@@ -409,18 +414,17 @@ the compositor, the pictures behind them, and the machine they run on.
   (`animations`) and the switches nobody knows where to look for (`misc`). These
   are Hyprland's own options, so a change here is applied to the running session
   the moment you make it; see [The Hyprland tab](#the-hyprland-tab).
-* **Appearance** — the desktop's three faces, which are one picture seen three
-  times: the **Wallpaper** (hyprpaper — the picture, how it fills a screen, the
-  slideshow it can be), the **Lock screen** (hyprlock — every knob for the
-  background treatment, the glass, the clock, the date, the field and the hint,
-  grouped so eighty rows read as a screen rather than a wall) and the **Login
-  screen** (SDDM — the picture, the rendering that blurs it for the greeter, the
-  face and the palette). The two picture pages open with the picture itself and
-  its size, every background row carries a **file chooser** (plus a folder button
-  where a directory is meaningful), and the Wallpaper page's buttons point the
-  lock and login screens at the same picture in one click; see
+* **Appearance** — the desktop's two other faces: the **Lock screen** (hyprlock —
+  every knob for the background treatment, the glass, the clock, the date, the
+  field and the hint, grouped so eighty rows read as a screen rather than a wall)
+  and the **Login screen** (SDDM — the picture, the rendering that blurs it for
+  the greeter, the face and the palette). Both pages open with the picture itself
+  and its size, every background row carries a **file chooser**, and the lock
+  screen's own row can point at whatever the island's wallpaper is; see
   [Wallpaper](#wallpaper), [Lock screen](#lock-screen) and
-  [Login screen](#login-screen).
+  [Login screen](#login-screen). The wallpaper itself is the island's own page: a
+  picture is chosen by looking at it, one per output, from a grid of the
+  library's thumbnails.
 * **System** — the machine under all of it: the **energy policy**, which opens with
   live readings (the power profile and its driver, the CPU governor and frequency,
   the battery, and which managed effects are on right now) and then the switches
@@ -434,7 +438,7 @@ the compositor, the pictures behind them, and the machine they run on.
 | Pick a page | a click on the list down the left, or `hypr-osd-settings section <name\|number>` |
 | Change a value | the control on the row: a switch, a spinner, a text field (Enter or leaving it commits), a dropdown for a value that is one of a list, or a path with a folder button that opens the desktop's file chooser (the window steps aside while it is up, because a layer surface would otherwise sit on top of it) |
 | Reset one key | the ↺ beside a key that is set — the line is *removed*, so the built-in default applies again |
-| Apply it | the **Restart** chip on an element's page (that element stops and starts again), the **Apply** chip on a Hyprland one, the **Write** chip on a Wallpaper, Lock screen or Login screen page, or nothing at all: a Hyprland value, a wallpaper, a lock screen and a login screen are all applied as you change them |
+| Apply it | the **Restart** chip on an element's page (that element stops and starts again), the **Apply** chip on a Hyprland one, the **Write** chip on a Lock screen or Login screen page, or nothing at all: a Hyprland value, a lock screen and a login screen are all applied as you change them |
 | Close | `Escape`, the ✕, or `hypr-osd-settings hide` |
 
 Three things about it are worth knowing:
@@ -452,10 +456,11 @@ Three things about it are worth knowing:
   that starts too early would just forward its empty command line to the process
   that is going away and leave nothing running). The Hyprland tab is the opposite —
   the compositor takes a change at once. The **Appearance** tab needs neither:
-  hyprlock reads its config at every lock, hyprpaper and the greeter read theirs at
-  start-up, so a change regenerates the file and is live at the next lock or login,
-  with nothing to restart (the wallpaper is also handed to the running hyprpaper
-  through its IPC, which is why the picture changes on screen at once).
+  hyprlock reads its config at every lock and the greeter reads its own at
+  start-up, so a change regenerates the file and is live at the next lock or
+  login. The wallpaper is not on this tab any more: it is the island's own page,
+  where a picture change is handed to the running hyprpaper through its IPC and
+  the screen changes as you pick it.
 * **It takes the keyboard while it is up**, because the text fields have to be
   typed into and a layer-shell surface has no other way. It ends with `Escape`, the
   ✕, or `idle_close_ms` (two minutes by default) if you walked away — and the card
@@ -700,14 +705,18 @@ It has one keybinding, and it only has that one because the bar is where the
 tray is: `SUPER + H` puts the focused window away and `SUPER + SHIFT + H` brings
 the last one back (see the tray below). Everything else about it is a verb,
 because a bar is not something you call for. `status` is the one to remember: it
-prints the workspace row, the focused window's title, what is playing, what is
+prints the workspace row, the focused window (the bar draws its application mark;
+this prints the title), what is playing, what is
 put away, the sink's level, the battery, and the wireless link as the bar sees
 them — which answers "why does the volume pill say 0 %" without guessing. `restore`
 takes an optional argument in place of the last one: the number the icon has in
 `minimised` (counting from 1), or the window's `0x…` address.
 
 The bar's left end is the grid button, then the workspaces (click to focus one,
-wheel to walk to the next or previous) and the focused window's title. The
+wheel to walk to the next or previous) and the focused window's application mark -
+the program's own icon, with the window's title as its tooltip: a bar this
+narrow is read at a glance, and an icon says "which program" where a half-line
+of ellipsised text says less. The
 workspace you are on wears its number in a pale mint capsule; the rest are dots -
 solid where a window lives, hollow where the workspace is empty, mint-tinted while
 it is up on another monitor - so the row reads at a glance without counting from a
@@ -730,24 +739,31 @@ placed by its alignment alone. It has no key of its own: it follows GTK's
 animations switch (`gtk-enable-animations`), the accessibility switch for
 motion.
 
-The middle is the player, the one pill that is not about this machine - and the
-island popup's handle: hover it and the panel unfolds below it. It carries the
+The middle is the **clock**, with the player beside it whenever something is
+playing - the one pill that is not about this machine, and the island popup's
+handle: hover either half and the panel unfolds below it. The clock is what keeps
+that handle on the bar while the machine is quiet; otherwise nothing playing would
+mean nothing to hover, and the notification hub and the calendar would be out of
+reach until the next song. The player carries the
 cover art (from `mpris:artUrl`, decoded from a file or fetched with `curl` through
 `core::art`; the player's own mark stands in while it loads and when the player
 publishes none), the track and its artist, and a small play/pause mark - click to
 play/pause, right-click for the next track, middle-click for the previous one,
 wheel to seek. A finger's tap opens the island instead, where the transport is
-sized for it.
+sized for it. Between the player and the clock sits the **notification badge** — a
+bell and the unread count, present only while something waits: click it (or the
+clock) to open the island on its notification centre, and long-press either for
+do-not-disturb.
 
 Right: the tray and the windows put away, the **combined status pill** (the link,
 the sound and the battery, and the handle that unfolds the system popup: hover or
 click it, right-click to toggle the wireless radio, middle-click to mute the
-microphone, wheel to step the volume *through the volume element*), the power
-button (which opens the session card) and, last, the clock: the time over the
-date. Every pill has a tooltip with the whole story behind it.
+microphone, wheel to step the volume *through the volume element*) and the power
+button (which opens the session card). Every pill has a tooltip with the whole
+story behind it.
 
-The left and right parts are one *tab* each, and the player is the third - three
-pills with the wallpaper showing between them. **The bar paints nothing behind
+The left and right parts are one *tab* each, and the clock's capsule is the third
+- three pills with the wallpaper showing between them. **The bar paints nothing behind
 them**: its surface is transparent, `bar.conf`'s `margin_top` and `margin_x` are
 0, and so each outer tab is welded into a screen corner - square where it meets
 the top and side borders, a deep 22px curve only on the corner facing the
@@ -773,7 +789,7 @@ are on). A put-away window is on `special:minimized`, one workspace name rather
 than a mechanism of the bar's own, which is why the switcher and the overview
 leave it out: they offer the windows you can actually switch to.
 
-**`hypr-osd-island` — the player's popup**
+**`hypr-osd-island` — the homescreen**
 
 ```sh
 hypr-osd-island open    # what hovering the bar's player pill runs
@@ -781,11 +797,73 @@ hypr-osd-island close   # take it away
 hypr-osd-island toggle  # close it if it is up, otherwise show it
 hypr-osd-island show    # put it up and keep it there (no pointer tracking)
 hypr-osd-island status  # what the panel would show, without showing it
+hypr-osd-island notify  # the panel, on its notification centre (the bar's badge)
+hypr-osd-island media   # the panel, on its media page (the player, grown up)
+hypr-osd-island recent  # the tracks that page remembers, newest first
+hypr-osd-island recent clear  # forget them (the page's bin does the same)
+hypr-osd-island wallpaper # the panel, on its wallpaper page (hyprpaper as pictures)
+hypr-osd-island wallpapers # the pictures in force, every output's, and the library
+hypr-osd-island wallpaper-set <path> [monitor]  # one picture on one output (no `monitor` is every screen)
+hypr-osd-island wallpaper-fit <cover|contain|tile|fill> [monitor]
+hypr-osd-island wallpaper-next [monitor]        # a random library picture
+hypr-osd-island wallpaper-mirror <monitor>      # give every screen that screen's picture
+hypr-osd-island wallpaper-unpin <monitor>       # let it follow the fallback again
+hypr-osd-island calendar  # the panel, on its full calendar page
+hypr-osd-island clipboard # the panel, on its clipboard tray (the rail's Clips)
+hypr-osd-island clips     # the clipboard history, a line per copy (id, kind, age)
+hypr-osd-island clip-add "text"     # store a copy without touching the clipboard
+hypr-osd-island clip-copy <id>      # put one copy back on the clipboard
+hypr-osd-island clip-pin <id> [off] # keep it through Clear and the limit
+hypr-osd-island clip-remove <id>    # forget one copy
+hypr-osd-island clip-clear          # drop everything that is not pinned
+hypr-osd-island clip-capture        # store the current selection now
 ```
 
-Hovering the player pill in the bar unfolds a panel below it: the time and date,
-the player below, the notification hub, and a calendar you can page through by
-month, with today in the accent colour.
+Hovering the player pill in the bar unfolds the desktop's homescreen below it:
+a rail of the island's own pages down the left, a greeting with the account's
+initial and the clock across the top, six quick switches, the player below them,
+the notification hub and a calendar, the machine's three meters on the right, and
+the other programs along the bottom edge.
+
+**The rail** is the island's navigation: Home, Media, Wallpaper, Calendar,
+Notifications and Clips are pages of the same card, and the page that is showing
+wears the accent. Home pressed while the homescreen is already showing puts the
+panel away — the same gesture as a second press of the player, and the way out of
+a panel a finger opened (that one is pinned, and has no pointer to leave with).
+Media is the player grown up (see below), Wallpaper the desktop's background as
+pictures (see [Wallpaper](#wallpaper)), and Clips the clipboard tray (see
+below).
+
+**The bottom row** is the other programs — System (`hypr-osd-stats`), Sound
+(`hypr-osd-volume`), Bluetooth (`hypr-osd-bluetooth`) and Settings
+(`hypr-osd-settings`). A press there folds the panel and opens the card that owns
+that part of the desktop; the command names are `island.conf`'s `*_command` keys,
+the same ones `bar.conf` uses. The distinction is deliberate and the two used to
+share one column: the rail moves *inside* the island, the bottom row leaves it.
+
+**The quick switches** are the part of the homescreen that *is* a control. The
+Wi-Fi tile opens the system popup's network page (joining a network needs a
+keyboard, and that card owns the joining) and says what the link is doing — the
+SSID and its signal, `Disconnected`, `Off`, or `No adapter` when there is no
+card. Bluetooth toggles the controller's power in place; do-not-disturb flips the
+same `hypr-osd-notify` switch the notification tile's chip does (and the bar's
+long press); Sound and Microphone are one `wpctl set-mute` each on the default
+sink and source; and Power cycles `powerprofilesctl` through saver → balanced →
+performance. A switch the machine cannot offer is a reading, not a button: it
+keeps its shape and loses its voice. The tiles are read into `core::hardware` and
+`core::energy` by `crate::home` on `home_every_ms`; bluetooth rides its own
+slower, asynchronous chain (`bluetooth_every_ms`) because `refresh` is four
+`bluetoothctl` calls.
+
+**The greeting** is the one invented reading: `$USER`, capitalised, greeted by
+the hour (morning from five, afternoon from twelve, evening from seventeen,
+night otherwise). The battery chip beside the clock is the bar's own reading —
+the same two warning thresholds — and is absent on a machine without a battery.
+
+**The system tile** is `core::system`'s three readings with a meter each. The card
+that can do something about them is the **System** link along the bottom edge —
+one destination, one button, which is why the tile's heading carries no mark of
+its own any more.
 
 **The player** is everything MPRIS offers except the queue. The cover comes from
 `mpris:artUrl` (a `file://` URL decoded, an `http(s)://` one fetched with `curl`,
@@ -809,27 +887,67 @@ single process (both names resolve to the same PID), and two chips for it would 
 a lie. The tile follows `playerctl`'s own choice until a chip is clicked, which is
 the same choice the media keys make.
 
-The notification hub is read in two halves, because `swaync` publishes them
-separately. The *state* — how many are waiting, do-not-disturb, whether the
-control centre is up — comes from `swaync-client -swb`, one JSON line per change,
-and drives the count, the dnd switch and the four buttons (open the control
-centre, hide what is showing, clear everything). The *notifications themselves* —
-the application, the summary, the icon, how long ago — swaync does not publish at
-all: no verb lists them, and its own D-Bus objects expose nothing but GTK's own
-interfaces. So the rows are read off the bus instead, with
-`busctl --user --json=short monitor org.freedesktop.Notifications`, whose output
-is one JSON line per D-Bus message — the `Notify` calls going in (application,
-summary, body, icon hint, urgency) and the `NotificationClosed` signals coming
-back out, so a notification that is dismissed or expires leaves the list again.
-The newest few are drawn, each with the application's icon (or its first letter),
-the application's name, the summary and the age; a critical one wears the warning
-colour, `notification_rows` in `~/.config/hypr-osd/island.conf` says how many are
-shown, and `+N more` admits the ones the daemon is holding that arrived before the
-panel started.
+The rail's **Media** page is that player grown up. The record in the middle is
+*drawn*, not composed: GTK CSS cannot turn a widget (this collection writes no
+transforms and no animations), so `media::Disc` is a cairo drawing area that paints
+the vinyl, its grooves, the label and the track's cover cut to a circle — and turns
+the cover on the frame clock, 33⅓ rpm, while something is playing and this is the
+page showing. A paused player leaves it still; a player that reports no artwork gets
+the drawing's own label (an accent wash with one bright nick in it, which still
+turns); and the accent's halo breathes, slowly, for as long as it does. Beside it
+the track's name, artist and album at the page's size, then the same
+seek/transport/volume the tile carries — one set of builders in `view.rs` for both
+surfaces, so a click that seeks cannot mean two things. Under that, **recently
+played**: the tracks this panel has heard, newest first, one card each with its
+cover, and a click that hands the track back to the player (`playerctl open` with
+the `xesam:url` it was played from). The list is a file,
+`~/.config/hypr-osd/media-recent` (one tab-separated line per track, escaped), so it
+survives the panel; the bin in the tile's heading — or `hypr-osd-island recent
+clear` — forgets it, and `status`/`recent` print it without a card. The last row is
+the two players a desktop usually starts from here: **Spotify** and **VLC**, named
+by `spotify_command`/`vlc_command` in `island.conf`, and drawn switched off with the
+reason in the tooltip when the program is not installed.
 
-Monitoring the bus is a privileged operation, which is why the two halves are
-kept apart: where it is refused the rows stay away and the count, the dnd switch
-and the buttons still work.
+The rail's **Wallpaper** page is hyprpaper drawn, not listed: the picture in force
+as a hero, a chip per output (so the laptop's panel and the monitor beside it can
+wear different pictures), a filterable grid of thumbnails over the library, and
+every knob hyprpaper reads at start-up. It is where a wallpaper is chosen now —
+the settings window's old page of ten hyprpaper keys is gone, because a picker has
+to be looked at. See [Wallpaper](#wallpaper).
+
+The notification hub is the collection's own daemon's list (`hypr-osd-notify`,
+below), read over its D-Bus interface: the count and the do-not-disturb flag drive
+the heading, the tile's chips and the header chips, and the newest few
+notifications are drawn as rows — each with the application's icon (or its first
+letter), the application's name, the summary and the age; a critical one wears the
+warning colour, `notification_rows` in `~/.config/hypr-osd/island.conf` says how
+many are shown, and `+N more` admits the rest. The daemon pushes a `Changed`
+signal on every arrival and dismissal, so the tile never polls for it.
+
+Clicking the tile's **Open centre** chip (or any row, or the bar's middle badge)
+switches the same card to the **notification centre**: every notification the
+daemon holds, newest first, in a scroller that is as tall as its rows until it
+reaches `LIST_MAX` and then scrolls. A row carries the sender's own buttons (its
+`default` action is what clicking the row itself runs) and a close mark; the page's
+heading holds the count, a **DND** chip and **Clear all**. It is a page of the
+island exactly as the calendar is — the homescreen stays one Escape away.
+
+The rail's fifth page is the **clipboard tray**, and it is the collection's own
+clipboard *history* — Wayland has none, so somebody has to keep one. The island
+starts `wl-paste --type text --watch <itself> clipboard-store` for the session:
+every new copy is handed to that command on its stdin, and it appends one JSON
+line to `~/.config/hypr-osd/clipboard/history.jsonl`. The page reads that file
+(a GIO monitor on its directory turns the append into a repaint), so it needs no
+polling and no daemon of its own beyond the island. What is copied is
+*classified* once, when it is drawn — a link, an e-mail address, a colour, a
+number, a path, a snippet of code, or plain text — and the kind is the badge
+beside the row, so a list of forty copies can be read down instead of word by
+word. The filter field at the top narrows the list as it is typed (the page takes
+the keyboard while it is up, like the calendar), a click on a row's words puts
+that copy back on the clipboard, a **pin** keeps a copy through **Clear** and
+past the limit (`clipboard_limit`, 40 by default), and a link row also offers
+**Open**. Duplicates are collapsed rather than repeated: copying something again
+promotes it. `clipboard = false` in `island.conf` starts no watcher at all.
 
 The island is a program of its own because a GTK widget can never paint outside
 its own window: an "expansion" of a 40-pixel pill is necessarily a second
@@ -838,6 +956,90 @@ layer-shell surface. It also does the hover logic itself — the bar only says
 decide when to appear and when to go away, because *leaving* means moving onto
 the panel, somewhere the bar cannot see. Nothing is sampled while the panel is
 closed, so an island that nobody is hovering costs nothing at all.
+
+**`hypr-osd-notify` — notifications**
+
+```sh
+hypr-osd-notify status                    # who owns the name, what is waiting
+hypr-osd-notify dnd [on|off|toggle]       # do-not-disturb
+hypr-osd-notify dismiss <id> | clear      # one / everything away
+hypr-osd-notify send <summary> [body]     # raise one of our own, for testing
+hypr-osd-notify                           # the daemon (the autostart does this)
+```
+
+This is the desktop's notification daemon, and the collection's answer to
+`swaync`. It owns `org.freedesktop.Notifications` on the session bus — exactly one
+process can, which is why `install.sh` comments swaync's autostart out (backup
+`hyprland.lua.bak-swaync`) and disables its user unit. Everything that raises a
+notification (`notify-send`, a browser finishing a download, a chat client) is
+answered by this process, and the collection's own calendar reminders go through
+`notify-send` into it like everybody else's.
+
+It implements the spec's four methods (`Notify`, `CloseNotification`,
+`GetCapabilities`, `GetServerInformation`) and emits the two signals a sender
+watches (`NotificationClosed`, `ActionInvoked`), so a program that offers
+"Open"/"Snooze" buttons gets them back. What it deliberately does *not* advertise
+is `body-markup`: the panels draw plain text, so a sender's tags are shown rather
+than interpreted — saying so up front is the honest answer.
+
+**The preview is the pill.** A notification does not open a window. The bar's
+middle capsule — the one holding the player, the badge and the clock — *extends
+downwards* for a few seconds: a second row appears under its contents, the
+sender's badge, the application and the summary fade in inside it, and after
+`toast_ms` both leave again and the bar is exactly as it was. One animation
+drives both halves (a frame callback interpolating the row's height and its
+content's opacity together), because GTK4 CSS has no transitions on a size and
+no transforms; the row is laid out at its natural height and the box around it is
+shorter, so the words are *uncovered* downwards rather than re-laid-out. A click
+on the preview opens the island's notification page, like the badge and the clock
+do, and a **critical** notification says so in the who-line's colour.
+
+The room for that row is reserved when the bar's surface is built — the surface
+is 40 px taller than the bar, transparent and click-through by the
+`ignore_alpha` layer rule — so no layer surface ever resizes during the
+animation. Two consequences worth knowing: the preview's words are capped to the
+capsule's own width (`toast_width`, and never wider than the pill the player and
+the clock made), so nothing above it moves; and the strip is invisible and
+unclickable until a notification fills it.
+
+Three silences are deliberate. The **first** answer after the bar starts only
+records which notification it saw — a bar that comes up while ten are waiting
+must not flash the newest as if it had just arrived. **Do not disturb** silences
+the preview and nothing else (the badge still counts, the centre still fills).
+And the sender's `expire_timeout` is **ignored**: the daemon keeps a notification
+until it is dismissed or history pushes it out, so how long the bar shows it is
+the bar's own `toast_ms` — the bar is what interrupts you, so the bar owns the
+interruption. `toast_ms = 0` turns the preview off altogether.
+
+**The daemon draws nothing.** Like `hypr-osd-energy` it is a headless process: a
+store, a switch and the D-Bus name. That is what makes the preview possible
+without a second surface, and it is why the card keys it used to have are gone.
+
+**The list** is the part the panels read: the daemon serves it on its own
+interface (`com.schells2.osd.Notify` at `/org/freedesktop/Notifications`) as
+JSON — `State() -> s` — with `Dismiss`, `DismissAll`, `Invoke`, `SetDnd` beside
+it and a `Changed` signal whenever anything moves. That is what the bar's badge
+counts and what the island's centre page draws, so the three can never disagree;
+there is no bus monitoring and no polling. A notification whose preview has
+faded is not gone: the preview is a glance, the centre is the record.
+
+**Do not disturb** is a key in `~/.config/hypr-osd/notify.conf` (written when
+it is flipped, an absent line meaning off), and three gestures write the same
+one: the bar's long press on its middle badge, the centre page's DND chip, and
+the settings window's switch. It suppresses previews only — the list keeps
+filling, so nothing is lost.
+
+**The bar's middle** wears the collection's badge: a bell and the unread count,
+between the player and the clock, present only while something waits. A click on
+it — or on the clock beside it — opens the island on its notification page, and a
+long press flips do-not-disturb. `show_notify` in `bar.conf` removes the badge
+(and nothing else: the clock still opens the centre).
+
+`~/.config/hypr-osd/notify.conf` holds `history_cap` and `dnd` — the daemon's
+whole remaining business. The preview's timing and width are the bar's
+(`toast_ms`, `toast_fade_ms`, `toast_width` in `bar.conf`). Both have their own
+page in the settings window (Hypr OSD tab → **Notifications** and → **Bar**).
+
 
 **`hypr-osd-stats` — the system popup**
 
@@ -857,6 +1059,12 @@ says "the pointer is on the pill" — with the pill's own rectangle, so the pane
 can measure its hot zone — and the panel samples the pointer from then on,
 because *leaving* means moving onto the panel itself, somewhere the bar cannot
 see. Nothing is sampled while it is closed.
+
+A panel opened *pinned* — `show`, or the island's bottom row handing over to it —
+is not watched by the pointer at all, so it carries its own way out: the ✕ at the
+right end of the header, next to the settings gear. (The bluetooth manager has
+the same button plus Esc; the volume and media cards reveal themselves for a
+moment and are gone.)
 
 Left column: three gauges (CPU, memory, temperature, with the same amber/red
 thresholds as the bar's pill) and the **bluetooth** radios — the controller's
@@ -1321,10 +1529,9 @@ documented in [Touch](#touchconf).
 | `margin_x` | `0` | the inset at each side - 0 welds the outer tabs to the left and right screen edges |
 | `exclusive` | `true` | reserve the strip with the compositor, so windows start below it |
 | `output` | *(empty)* | the connector to put the bar on, and *only* that one; empty = a bar on every monitor |
-| `show_apps`, `show_workspaces`, `show_title`, `show_clock`, `show_media`, `show_status`, `show_tray`, `show_minimised`, `show_power` | all `true` | **what is on the bar**, one switch each in the settings window's Bar page: a part switched off is not built, not read and not drawn. The two handles go with their pills — hiding the player takes the island popup's trigger with it, hiding the status pill takes the system popup's (and with `show_tray = false` the bar does not claim the tray's D-Bus names at all) |
+| `show_apps`, `show_workspaces`, `show_title`, `show_clock`, `show_media`, `show_status`, `show_tray`, `show_minimised`, `show_power` | all `true` | **what is on the bar**, one switch each in the settings window's Bar page: a part switched off is not built, not read and not drawn. The two handles go with their pills — hiding the player takes the island popup's trigger with it *while nothing is playing* (the clock beside it is the handle whenever it is there), hiding the status pill takes the system popup's (and with `show_tray = false` the bar does not claim the tray's D-Bus names at all) |
 | `workspaces` | `5` | how many numbered workspaces the row keeps room for |
-| `title_width` | `320` | how much room the window title may take before it is ellipsised |
-| `media_width` | `340` | the same for the player in the middle of the bar |
+| `media_width` | `340` | how much room the player's track may take before it is ellipsised |
 | `clock_format` | `%H:%M` | the clock's `strftime` format (the top line) |
 | `date_format` | `%a, %b %d` | the small line under the time; empty gives a one-line clock |
 | `battery`, `adapter` | `BAT1`, `ADP1` | the battery to watch, and the mains supply that says whether it is charging |
@@ -1338,7 +1545,7 @@ documented in [Touch](#touchconf).
 | `island_command` | `hypr-osd-island` | what the player's hover runs |
 | `stats_command` | `hypr-osd-stats` | what the status pill's hover and click run |
 | `apps_command` | `hypr-osd-apps` | what the grid button at the bar's **left** end runs (the pointer arriving on it asks the panel to `open`) |
-| `notifications_command` | `swaync-client` | what the clock's clicks run |
+| `show_notify` | `true` | whether the middle capsule wears the notification badge (the bell and the unread count); the clock still opens the centre without it |
 
 The bar is event driven: Hyprland's own event socket drives the workspace row and
 the title, and `playerctl --follow` drives the media pill. The `*_every_ms` keys
@@ -1353,13 +1560,29 @@ net for an event socket that quietly died.
 | `bar_height`, `bar_margin_top` | `40`, `0` | where the bar is — these have to match `bar.conf` |
 | `gap` | `6` | the distance between the bar's bottom edge and the panel |
 | `hot_width` | `280` | the fallback hover strip in the bar's middle, for an `open` typed by hand without the pill's rectangle |
-| `left_width`, `right_width` | `252`, `178` | the panel's two columns |
+| `rail_width`, `left_width`, `right_width` | `58`, `520`, `250` | the rail of the island's pages, the column with the quick tiles/player/notifications, and the calendar/system column |
+| `network_interface`, `battery`, `adapter` | `wlan0`, `BAT1`, `ADP1` | what the quick tiles read — the same names as `bar.conf` |
+| `stats_command`, `volume_command`, `bluetooth_command`, `settings_command` | `hypr-osd-…` | what the bottom row's links and the Wi-Fi tile hand over to (`media` is a page of the island now, so there is no `media_command`) |
 | `open_delay_ms` | `120` | how long the pointer has to rest on the player before the panel opens |
 | `close_delay_ms` | `300` | how long it may be away before the panel closes |
 | `poll_ms` | `50` | how often the pointer is sampled, while the panel matters |
 | `tick_ms` | `1000` | the clock's resolution |
 | `media_every_ms` | `700` | how often the progress bar is refreshed while the panel is up |
-| `notifications_command` | `swaync-client` | what the hub's buttons run |
+| `home_every_ms`, `bluetooth_every_ms` | `3000`, `6000` | how often the quick tiles and the meters are read, and bluetooth on its asynchronous chain |
+| `notification_rows` | `3` | how many notifications the tile lists (the centre page shows them all) |
+
+**`notify.conf`** (the notification daemon)
+
+| Key | Default | |
+| --- | --- | --- |
+| `width` | `380` | how wide a toast is drawn |
+| `max_shown` | `3` | how many toasts the stack holds (older ones drop off it, not out of the list) |
+| `timeout_ms` | `8000` | how long a normal toast stays, when the sender leaves it to us |
+| `critical_timeout_ms` | `0` | how long a critical toast stays; `0` means until it is dismissed |
+| `history_cap` | `50` | how many notifications the centre holds |
+| `bar_height`, `bar_margin_top`, `gap` | `40`, `0`, `6` | where the bar is, so the toasts hang below its middle — these have to match `bar.conf` |
+| `island_command` | `hypr-osd-island` | what a click on a toast opens when the sender offered no action |
+| `dnd` | absent (`false`) | do-not-disturb: no new toasts, the list keeps filling. Written by the bar's long press and the centre's chip |
 
 The panel is told where the bar is through `bar_height`, `bar_margin_top` and
 `gap`, which is why those three have to agree with `bar.conf`. The pill's hot zone
@@ -1713,42 +1936,99 @@ session lock signal slots in without touching them.
 ## Wallpaper
 
 **hyprpaper** draws the desktop's background (`sudo pacman -S hyprpaper`), from
-`~/.config/hypr/hyprpaper.conf` — generated from
-`~/.config/hypr-osd/wallpaper.conf`, the settings window's **Wallpaper** page
-([Appearance → Wallpaper](#settings)). Every option hyprpaper 0.8 has is a row:
+`~/.config/hypr/hyprpaper.conf` — generated from `~/.config/hypr-osd/wallpaper.conf`
+by the island's **Wallpaper** page (rail → **Wall**, or `hypr-osd-island
+wallpaper`). It is a page of the island rather than a tab of the settings window
+because a picture is chosen by looking at one, and because *one picture per
+output* is a second dimension a column of rows was never going to draw:
+
+```text
+┌ wallpaper                                   [hyprpaper running] [⟳] ┐
+│ ┌─────────────┐ forest.jpg                                         │
+│ │   picture   │ ~/Bilder/Wallpapers · 3840 × 2160                   │
+│ └─────────────┘ on DP-1 · fill      [Lock] [Login]        [⟳]      │
+│ displays        [All screens] [DP-1] [eDP-1]                       │
+│                 fit [cover] [contain] [tile] [fill]                │
+│ library         14 pictures · 2 folders            [+ folder] [⇄]  │
+│ ┌────┐┌────┐┌────┐┌────┐┌────┐┌────┐                               │
+│ slideshow       every [- 30s +]        [random] [subfolders]       │
+│ ~/Bilder/Wallpapers ✕    ~/Bilder/Walls ✕                          │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+* **The hero** is the picture in force, cropped to the banner, with its name, its
+  size (or, for a folder, how many pictures it holds) and the output it is on.
+  **No picture yet** stands there until one is chosen, at the size the picture
+  will be - so the card does not change shape the moment it fills in.
+* **Displays** chooses what the *next tap* is for. `All screens` writes the
+  fallback block; a connector writes `monitor.<connector>`, which the generator
+  turns into a `wallpaper { … }` block of its own - so the laptop's panel and the
+  monitor beside it can wear different pictures and different fit modes. The chips
+  read back what each screen is showing in their tooltips, and the two marks in
+  the tile's heading correct a screen once its picture is right: **link** gives
+  every screen this one's picture (dropping the overrides), **unlink** drops this
+  screen's own so it follows the fallback again.
+* **Library** is a grid of thumbnails: every picture in the folders
+  `wallpaper.conf` names plus the folder of whatever is in force. A tap applies
+  one to the chosen output at once (`hyprctl hyprpaper wallpaper`); **⇄** picks a
+  random one; **+ folder** opens the desktop's folder chooser, and the filter field
+  over the grid finds a picture by name. Thumbnails are decoded one per turn of
+  the loop - a folder of 4K files would otherwise park the panel while the grid
+  filled in.
+* **hyprpaper** holds everything the daemon reads once, at start-up: the
+  slideshow's pace and order (`every - 30s +`, `random`, `subfolders`), a chip per
+  library folder (tap it to make that folder the slideshow), and `splash` with its
+  offset and opacity beside `ipc`. Change one and the note says **Restart
+  hyprpaper**; the page's **⟳** mark does it.
+* **Lock** and **Login** point the lock screen (`lock.conf`'s `wallpaper`) and the
+  greeter (`login.conf`'s `background`) at the picture the hero is showing, and
+  regenerate what each of them draws.
+
+The page is the tallest of the island, so its body scrolls inside a cap taken
+from the screen the bar is on (a layer surface can never be taller than its
+output): everything is visible on a big monitor, and the laptop's panel scrolls a
+little instead of clipping. It takes the keyboard while it is up, because the
+filter has to be typed into; `Esc` is the way back to the homescreen.
+
+The file underneath, `~/.config/hypr-osd/wallpaper.conf`:
 
 | key | default | what |
 | --- | --- | --- |
-| `path` | *(the picture already there)* | the image, or a directory it walks as a slideshow; the row has a **file** button and a **folder** button, and the page opens with the picture itself (or the slideshow's first frame) above the rows |
+| `path` | *(the picture already there)* | the fallback picture every output gets; a directory is a slideshow |
+| `monitor.<output>` | *(none)* | one output's own picture, e.g. `monitor.DP-1 = ~/Bilder/Wallpapers/forest.jpg` |
+| `monitor.<output>.fit` | `cover` | that output's fit mode, independent of the fallback's |
+| `library` | `~/Bilder/Wallpapers` if it exists | the folders the page browses, `:`-separated like `$PATH` |
 | `fit_mode` | `cover` | `cover` crops the overflow, `contain` letterboxes, `tile` repeats, `fill` stretches |
-| `monitor` | *(empty)* | the output this block is for; empty makes it the fallback for every output |
 | `timeout`, `order`, `recursive` | `30`, *(none)*, `false` | the slideshow: seconds per picture, `random` order, descend into subdirectories |
 | `splash`, `splash_offset`, `splash_opacity` | `false`, `20`, `0.8` | Hyprland's splash over a freshly loaded wallpaper |
 | `ipc` | `true` | let `hyprctl hyprpaper` talk to the daemon — which is how a new picture is applied |
 
-A change writes the config **and** hands the picture to the running daemon
-(`hyprctl hyprpaper wallpaper "[mon],path[,fit_mode]"`), so the screen changes as
-you pick it. The page opens with the picture itself — cropped to a banner, with
-its name and size, or the first frame of a slideshow — and a reading line says
-whether hyprpaper is running (the first thing to check when a picture change
-seems to do nothing). `splash` and `ipc` are read once at start-up, so those two
-need the page's **Restart** button. The page's **Use for** row is the one-click
-way to share it:
+The generated file carries the fallback block first and one block per output
+after it, in the order hyprpaper applies them. A change writes it **and** sends
+every request it describes to the running daemon
+(`hyprctl hyprpaper wallpaper "[mon],path[,fit_mode]"`), so every screen changes
+as you pick. `splash`, `ipc` and the slideshow knobs are read once at start-up,
+which is what **⟳** is for.
 
-- **Lock** writes `wallpaper` into `~/.config/hypr-osd/lock.conf` and regenerates
-  the lock screen;
-- **Login** writes `background` into `~/.config/hypr-osd/login.conf` and re-renders
-  the greeter's image;
-- **Everywhere** does both — one picture for the desktop, the lock screen and the
-  login screen.
+The page is also the whole thing from a script:
 
-The **Follow wallpaper** button on the Lock screen page gives the lock screen back
-to hyprpaper (the `wallpaper` row becomes unset again).
+```sh
+hypr-osd-island wallpapers                       # the fallback, every output, the library
+hypr-osd-island wallpaper                        # open the page
+hypr-osd-island wallpaper-set ~/Bilder/Wallpapers/forest.jpg DP-1
+hypr-osd-island wallpaper-fit fill DP-1
+hypr-osd-island wallpaper-next                   # a random picture, on every screen
+hypr-osd-island wallpaper-mirror DP-1            # DP-1's picture, on every screen
+hypr-osd-island wallpaper-unpin DP-1             # DP-1 follows the fallback again
+```
+
+The **Follow wallpaper** button on the settings window's Lock screen page gives
+the lock screen back to hyprpaper (the `wallpaper` row becomes unset again).
 
 The installer writes the template only when hyprpaper is present and the file is
-missing; the settings window is what keeps it up to date afterwards. hyprpaper
-maps a background layer named `hyprpaper` over every monitor, which is the
-cleanest proof it is running: `hyprctl -j layers`.
+missing; the island's page is what keeps the generated file up to date afterwards.
+hyprpaper maps a background layer named `hyprpaper` over every monitor, which is
+the cleanest proof it is running: `hyprctl -j layers`.
 
 ## Login screen
 

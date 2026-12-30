@@ -1,7 +1,7 @@
 //! The tiny flags the elements use to talk to each other.
 //!
 //! Three of this desktop's surfaces belong to different processes and still make
-//! one object: the bar's clock pill and the island popup that unfolds beneath it,
+//! one object: the bar's centre capsule and the island popup that unfolds beneath it,
 //! and the bar's status pill with the system popup under the bar's right end. A
 //! popup has to be its own process - a GTK widget can never paint outside its own
 //! window, so an "expansion" of a 40px pill *is* a second surface - and the two

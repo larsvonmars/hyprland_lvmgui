@@ -1,9 +1,21 @@
-//! The calendar month the island popup draws.
+//! The calendar: the month grid on the homescreen, the full page it opens, and
+//! the entries both of them read.
 //!
 //! No date library: `glib` already has one, and the two things a month grid
 //! needs - which weekday the first is, and how many days the month has - are
 //! both answers `glib::DateTime` gives. Splitting the arithmetic out into a plain
 //! struct is what makes it testable without a display.
+//!
+//! The pieces: [`entry`] is the date arithmetic and the model (an event or a
+//! reminder, and its repeat), [`ics`] reads and writes the iCalendar files the
+//! store keeps, [`store`] is the file layout and the feed refresh, and [`view`]
+//! is the full page the small grid opens. Only `Month` lives here, because the
+//! homescreen's grid needs nothing else from it.
+
+pub mod entry;
+pub mod ics;
+pub mod store;
+pub mod view;
 
 use gtk::glib;
 

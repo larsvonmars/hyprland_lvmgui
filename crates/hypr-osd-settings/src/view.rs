@@ -64,11 +64,8 @@ pub const ENERGY_HINT: &str =
 /// restarted and nothing handed to the compositor.
 pub const LOCK_HINT: &str = "esc closes \u{b7} a change rewrites the lock screen at once \u{b7} \
      hyprlock reads it at the next lock";
-/// The wallpaper and the login screen are generated the same way, but each has a
-/// program that has to be told.
-pub const WALLPAPER_HINT: &str =
-    "esc closes \u{b7} a change rewrites hyprpaper's config and applies the picture at once \
-     \u{b7} splash and ipc need Restart";
+/// The login screen is generated the way the lock screen is, but it has a greeter
+/// that has to be told.
 pub const LOGIN_HINT: &str =
     "esc closes \u{b7} a change rewrites the theme and renders the background at once \
      \u{b7} Install copies it into /usr/share/sddm, through sudo in a terminal";
@@ -138,8 +135,8 @@ pub enum PageAction {
     /// hand-edited file.)
     Apply,
     /// A page whose values are *generated* into another program's file - the lock
-    /// screen, the wallpaper and the login screen: write that file again. (A
-    /// change writes it anyway - this is for after a file edited by hand.)
+    /// screen and the login screen: write that file again. (A change writes it
+    /// anyway - this is for after a file edited by hand.)
     Write,
     /// No chip: the settings window's own page, which cannot act on itself.
     None,
@@ -619,7 +616,6 @@ impl SettingsView {
             // Regenerating is the whole of it, and it has already happened by the
             // time the page is drawn.
             Applies::Lock => LOCK_HINT,
-            Applies::Wallpaper => WALLPAPER_HINT,
             Applies::Login => LOGIN_HINT,
             // A page of keys is reference: nothing on it can be changed, so the
             // footer says where the bound half really lives instead.

@@ -159,9 +159,10 @@ pub fn conf_path() -> PathBuf {
 /// lock screen and the desktop can only disagree if hyprpaper's config says so.
 /// `None` when that file cannot be read or names no picture.
 ///
-/// The Wallpaper page's own file is the fallback: a picture chosen there but not
-/// yet handed to hyprpaper (or a machine whose hyprpaper config is missing) should
-/// still be the one the lock screen follows, rather than `screenshot`.
+/// The island's Wallpaper page's own file is the fallback: a picture chosen there
+/// but not yet handed to hyprpaper (or a machine whose hyprpaper config is
+/// missing) should still be the one the lock screen follows, rather than
+/// `screenshot`.
 pub fn wallpaper() -> Option<String> {
     let path = config::config_home().join("hypr").join("hyprpaper.conf");
     wallpaper_from(&std::fs::read_to_string(path).ok()?).or_else(|| {
@@ -174,24 +175,12 @@ pub fn wallpaper() -> Option<String> {
     })
 }
 
-/// The `path = …` line of a hyprpaper config (`wallpaper { … }` block; 0.8 and
-/// later dropped the older `wallpaper = monitor,path` form). The last one wins,
-/// which is what hyprpaper does with a config that names two pictures.
+/// The picture a hyprpaper config draws on **every** output - the block with no
+/// `monitor`, which is what a lock screen can meaningfully follow when each
+/// screen wears a picture of its own (see [`crate::wallpaper::path_from`], which
+/// does the parsing).
 pub fn wallpaper_from(text: &str) -> Option<String> {
-    let mut found = None;
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or_default().trim();
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        if key.trim() == "path" {
-            let value = value.trim();
-            if !value.is_empty() {
-                found = Some(value.to_string());
-            }
-        }
-    }
-    found
+    crate::wallpaper::path_from(text)
 }
 
 /// Write the generated lock screen config. Returns the file, or why it could not

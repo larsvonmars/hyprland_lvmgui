@@ -22,6 +22,9 @@
 #   - a `require("osd")` line in ~/.config/hypr/hyprland.lua
 #   - waybar is taken out of the autostart (see --keep-waybar), because the bar
 #     in this repository replaces it
+#   - swaync is taken out of the autostart (see --keep-swaync), because
+#     `hypr-osd-notify` owns org.freedesktop.Notifications now - only one
+#     process can, and the collection draws its own preview and centre
 #   - the launcher takes over SUPER + SPACE from linux-launchpad, whose
 #     `require("launchpad")` line is commented out (see --keep-launchpad); the
 #     applications panel is the old launcher's *main window*, and is opened by
@@ -37,6 +40,7 @@
 #   ./scripts/install.sh --take-over-keys   # comment out the old wpctl keybinds
 #   ./scripts/install.sh --keep-waybar      # leave the old bar running alongside
 #   ./scripts/install.sh --keep-launchpad   # leave the old SUPER + SPACE binding
+#   ./scripts/install.sh --keep-swaync      # leave swaync owning notifications
 #
 set -euo pipefail
 
@@ -44,7 +48,7 @@ cd "$(dirname "$0")/.."
 
 # The elements this script installs. Add an element here (and to osd.lua) when
 # the collection grows. Order is only the order they are reported in.
-ELEMENTS=(hypr-osd-bar hypr-osd-island hypr-osd-stats hypr-osd-bluetooth hypr-osd-volume hypr-osd-media hypr-osd-session hypr-osd-switcher hypr-osd-overview hypr-osd-launcher hypr-osd-apps hypr-osd-settings hypr-osd-energy)
+ELEMENTS=(hypr-osd-bar hypr-osd-island hypr-osd-notify hypr-osd-stats hypr-osd-bluetooth hypr-osd-volume hypr-osd-media hypr-osd-session hypr-osd-switcher hypr-osd-overview hypr-osd-launcher hypr-osd-apps hypr-osd-settings hypr-osd-energy)
 
 # The pids of `$1` if it is running, nothing otherwise. Every element is a
 # long-lived process (the bar and the card daemons sit in the background for the
@@ -65,12 +69,14 @@ SKIP_HYPRLAND=0
 TAKE_OVER_KEYS=0
 KEEP_WAYBAR=0
 KEEP_LAUNCHPAD=0
+KEEP_SWAYNC=0
 for arg in "$@"; do
   case "$arg" in
     --no-hyprland) SKIP_HYPRLAND=1 ;;
     --take-over-keys) TAKE_OVER_KEYS=1 ;;
     --keep-waybar) KEEP_WAYBAR=1 ;;
     --keep-launchpad) KEEP_LAUNCHPAD=1 ;;
+    --keep-swaync) KEEP_SWAYNC=1 ;;
     # Print the comment block at the top (everything above the first line of code)
     # rather than a fixed line range, which would go stale the moment a comment
     # is added - as it just did.
@@ -277,9 +283,10 @@ output =
 # `show_status` on if the settings window is how you change all this.
 show_apps = true          # the grid button that opens the applications panel
 show_workspaces = true    # the row of workspace pills
-show_title = true         # the focused window's title
+show_title = true         # the focused window's application mark
 show_clock = true         # the clock at the right end (time over the date)
 show_media = true         # the player in the middle (and the island popup's handle)
+show_notify = true        # the bell and unread count, up only while something waits
 show_status = true        # link/sound/battery (and the system popup's handle)
 show_tray = true          # the application indicators (off: the names are not claimed)
 show_minimised = true     # the windows put away with SUPER + H
@@ -289,9 +296,6 @@ show_power = true         # the session button, between the status pill and the 
 # never visited is still clickable. Workspaces that exist beyond this number get
 # a pill as well.
 workspaces = 5
-
-# How much room the focused window's title may take before it is ellipsised.
-title_width = 320
 
 # The same for the player in the middle of the bar. It is the bar's centre child,
 # so the cap is what keeps one long track from pushing the two ends apart.
@@ -338,18 +342,30 @@ resync_every_ms = 5000
 # bar falls back to wpctl and the step is 5 %.
 volume_command = __BIN_DIR__/hypr-osd-volume
 session_command = __BIN_DIR__/hypr-osd-session
+# The island is the notification centre too: a click on the badge (or on the
+# preview) opens it on its `notify` page, and the clock's hover unfolds it.
 island_command = __BIN_DIR__/hypr-osd-island
 # The status pill's handle: it asks this element to open the system popup on
 # hover, to toggle it on a click, and to switch the wireless radio on a right
 # click.
 stats_command = __BIN_DIR__/hypr-osd-stats
-# The clock's left click opens the notification centre, the right one toggles
-# do-not-disturb.
-notifications_command = swaync-client
 # The applications button at the bar's *left* end: the pointer arriving on it (or
 # a click) asks this element to open the applications panel (the drawer of every
 # installed application).
 apps_command = __BIN_DIR__/hypr-osd-apps
+
+# The notification preview: a notification arrives as the middle capsule
+# *extending downwards* for a moment - a second row appears under the player, the
+# badge and the clock, the notification fades in inside it, and both leave again.
+# There is no separate popup window.
+#
+# `toast_ms` is how long it stays (0 turns the preview off; the badge still
+# counts), `toast_fade_ms` is how long each of the two fades takes, and
+# `toast_width` caps the two lines (they also never grow wider than the capsule
+# they sit in, so the clock cannot be pushed aside).
+toast_ms = 5000
+toast_fade_ms = 220
+toast_width = 280
 EOF
   sed -i "s|__BIN_DIR__|$BIN_DIR|g" "$OSD_CONFIG_DIR/bar.conf"
   echo "   -> $OSD_CONFIG_DIR/bar.conf (new)"
@@ -378,12 +394,12 @@ fi
 
 if [ ! -f "$OSD_CONFIG_DIR/island.conf" ]; then
   cat > "$OSD_CONFIG_DIR/island.conf" <<'EOF'
-# hypr-osd-island - settings for the panel that unfolds from the bar's clock.
-# Read once at start-up:
+# hypr-osd-island - settings for the desktop's homescreen: the panel that unfolds
+# from the bar's middle. Read once at start-up:
 #     pkill -f hypr-osd-island && ~/.local/bin/hypr-osd-island &
 
 # Where the bar is, so the panel can hang below it - and so it knows which part
-# of the screen counts as "the pointer is still on the clock". These have to
+# of the screen counts as "the pointer is still on the player". These have to
 # match ~/.config/hypr-osd/bar.conf: the bar tells the panel nothing, it works
 # the geometry out from these numbers.
 bar_height = 40
@@ -393,19 +409,33 @@ bar_margin_x = 0
 # The distance between the bar's bottom edge and the panel's top edge.
 gap = 6
 
-# How wide the hover zone at the bar's *right end* is. The clock is the bar's
-# last child (the power button sits just to its left), so the zone is measured
-# from the bar's right edge; this number is the clock, the power button and the
-# margins between them - no more, or it would reach the status pill and hold the
-# panel open while the system popup was being used.
-hot_width = 120
+# The fallback hover strip in the bar's middle, for an `open` typed by hand.
+# The bar normally measures the player pill and sends the rectangle with `open`,
+# because the player is as wide as its track.
+hot_width = 280
 
-# The panel's two columns, in pixels: what is playing and what is waiting on the
-# left, the calendar on the right. The panel's width follows from them.
-left_width = 252
-right_width = 178
+# The panel's three columns, in pixels: the rail of the island's own pages, then
+# the quick tiles/player/notifications, then the calendar/system column. The
+# panel's width follows from them.
+rail_width = 58
+left_width = 520
+right_width = 250
 
-# How long the pointer has to rest on the clock before the panel opens, and how
+# What the quick tiles read - the same names as bar.conf, so the bar's own pills
+# and the homescreen cannot disagree about the link or the charge.
+network_interface = wlan0
+battery = BAT1
+adapter = ADP1
+
+# The cards the bottom row and the Wi-Fi tile hand over to. There is no
+# media_command any more: the rail's Media button is a page of the island now,
+# and `hypr-osd-media` is a watch-only daemon nothing has to launch.
+stats_command = hypr-osd-stats
+volume_command = hypr-osd-volume
+bluetooth_command = hypr-osd-bluetooth
+settings_command = hypr-osd-settings
+
+# How long the pointer has to rest on the player before the panel opens, and how
 # long it may be away - crossing the gap between the two, or leaving for good -
 # before it closes. Both exist to keep a passing pointer from flickering it.
 open_delay_ms = 120
@@ -427,23 +457,96 @@ media_every_ms = 700
 # changes when a player comes or goes.
 players_every_ms = 3000
 
+# How often the quick tiles (and the three meters) are read. Slower than the
+# clock: each reading forks a tool, and none of them changes between two
+# heartbeats often enough to be worth a process a second.
+home_every_ms = 3000
+
+# How often bluetooth is re-read. Much slower: `refresh` is a chain of four
+# `bluetoothctl` calls, and the controller's state changes only when somebody
+# presses its button.
+bluetooth_every_ms = 6000
+
 # How many notifications the notification tile lists, newest first, with the
-# application's icon and what it said. The hub remembers a few more than it
-# draws, so dismissing one promotes the next, and it says "+N more" when the
-# daemon is holding notifications this panel never saw (they arrived before it
-# started, and swaync does not hand them over). Zero lists none.
-#
-# The rows are read off the bus (`busctl monitor`, i.e. systemd 257 or later),
-# because swaync publishes no list: where the bus refuses to be monitored, the
-# count, the dnd switch and the buttons stand on their own.
+# application's icon and what it said. The centre page (one click away) shows
+# every notification the daemon holds; the tile is the glance. Zero lists none.
 notification_rows = 3
 
-# What the notification buttons run.
-notifications_command = swaync-client
+# The clipboard tray - the rail's Clips page. `clipboard = true` starts a
+# `wl-paste --type text --watch` follower for the session, which hands every new
+# copy to this same binary (`hypr-osd-island clipboard-store`) to be appended to
+# ~/.config/hypr-osd/clipboard/history.jsonl. `false` starts nothing at all and
+# leaves the page empty: a machine where the clipboard must not be recorded is a
+# machine somebody configured.
+clipboard = true
+
+# How many copies the history keeps, newest first. Pinned copies are extra - a
+# pin is never trimmed and survives the page's Clear chip.
+clipboard_limit = 40
 EOF
   echo "   -> $OSD_CONFIG_DIR/island.conf (new)"
 else
   echo "   -> $OSD_CONFIG_DIR/island.conf (left alone)"
+fi
+
+# An island.conf written before the clipboard tray existed has no `clipboard`
+# key in it - and an absent key means "the built-in default", which is `true`.
+# The keys are appended anyway, so the file says what the machine does: the
+# history is the one thing here a user may genuinely want to switch off, and it
+# cannot be switched off by a setting nobody can see.
+if ! grep -qE '^[[:space:]]*clipboard[[:space:]]*=' "$OSD_CONFIG_DIR/island.conf" 2>/dev/null; then
+  cat >> "$OSD_CONFIG_DIR/island.conf" <<'EOF'
+
+# The clipboard tray (the rail's Clips page) and how many copies it keeps.
+# `false` starts no watcher and leaves the page empty. (Added by the installer.)
+clipboard = true
+clipboard_limit = 40
+EOF
+  echo "   -> island.conf: clipboard keys added"
+fi
+
+# The island used to run `swaync-client` for its notification buttons. The
+# collection owns its notifications now, so the key is inert - commented out
+# rather than deleted, so the old value is still readable in the file.
+if grep -qE '^[[:space:]]*notifications_command' "$OSD_CONFIG_DIR/island.conf" 2>/dev/null; then
+  sed -i -E '/^[[:space:]]*notifications_command/ s|^|# replaced by hypr-osd-notify: |' \
+    "$OSD_CONFIG_DIR/island.conf"
+  echo "   -> island.conf: notifications_command commented out (hypr-osd-notify replaced swaync)"
+fi
+
+if [ ! -f "$OSD_CONFIG_DIR/notify.conf" ]; then
+  cat > "$OSD_CONFIG_DIR/notify.conf" <<'EOF'
+# hypr-osd-notify - settings for the desktop's own notification daemon. This
+# element owns org.freedesktop.Notifications on the session bus (swaync is taken
+# out of the autostart, because only one process can own it), so every program
+# that raises a notification ends up here: a row in the island's notification
+# centre, a count on the bar's badge - and, on an ordinary arrival, the middle
+# capsule of the bar extending for a moment to show it.
+#
+# The daemon itself draws *nothing*: it is a store and a switch. How long a
+# notification is shown, and how it looks while it is, are the bar's business
+# (toast_ms / toast_fade_ms / toast_width in bar.conf). Read once at start-up:
+#     pkill -f hypr-osd-notify && ~/.local/bin/hypr-osd-notify &
+#
+# The verbs answer on the command line:
+#     hypr-osd-notify status        # who owns the name, what is waiting
+#     hypr-osd-notify dnd on|off    # do not disturb (no previews, list untouched)
+#     hypr-osd-notify dismiss <id>  # one notification away
+#     hypr-osd-notify clear         # all of them
+#     hypr-osd-notify send <summary> [body]   # raise one of our own, for testing
+
+# How many notifications the centre holds before the oldest is forgotten.
+history_cap = 50
+
+# Do not disturb: keep new notifications in the centre without the bar's
+# preview. The long press on the badge and the centre's switch write this same
+# key, so the two gestures and the settings window can never disagree. An absent
+# line is "off".
+#dnd = true
+EOF
+  echo "   -> $OSD_CONFIG_DIR/notify.conf (new)"
+else
+  echo "   -> $OSD_CONFIG_DIR/notify.conf (left alone)"
 fi
 
 if [ ! -f "$OSD_CONFIG_DIR/stats.conf" ]; then
@@ -1170,6 +1273,7 @@ elif [ -d "$HYPR_DIR" ]; then
   else
     sed -e "s|@BAR_OSD_BIN@|$BIN_DIR/hypr-osd-bar|g" \
       -e "s|@ISLAND_OSD_BIN@|$BIN_DIR/hypr-osd-island|g" \
+      -e "s|@NOTIFY_OSD_BIN@|$BIN_DIR/hypr-osd-notify|g" \
       -e "s|@STATS_OSD_BIN@|$BIN_DIR/hypr-osd-stats|g" \
       -e "s|@BLUETOOTH_OSD_BIN@|$BIN_DIR/hypr-osd-bluetooth|g" \
       -e "s|@VOLUME_OSD_BIN@|$BIN_DIR/hypr-osd-volume|g" \
@@ -1270,6 +1374,60 @@ EOF
         echo "       rm $CONFIG_HOME/autostart/launchpad.desktop"
       } >&2
     fi
+
+    # -----------------------------------------------------------------------
+    # The old notification daemon
+    # -----------------------------------------------------------------------
+    # Only one process can own org.freedesktop.Notifications, and
+    # `hypr-osd-notify` is the collection's own: it is the store the bar's middle
+    # badge, the bar's preview and the island's centre page all read. Left
+    # running, swaync would keep the name and every notification would go to a
+    # GUI that is no longer part of the desktop.
+    #
+    # Commented out rather than deleted (the package stays installed, so removing
+    # the comment brings it back), and the systemd unit - if a session enabled it
+    # - is stopped for this session and masked from the next one.
+    if [ "$KEEP_SWAYNC" -eq 1 ]; then
+      echo "   -> swaync left where it is (--keep-swaync)"
+      {
+        echo "   ! both swaync and hypr-osd-notify want org.freedesktop.Notifications:"
+        echo "     one of them will get it, and the other's notifications never appear."
+      } >&2
+    else
+      if grep -qE '^[[:space:]]*hl\.exec_cmd\("[^"]*swaync' "$HYPR_DIR/hyprland.lua" 2>/dev/null; then
+        cp -n "$HYPR_DIR/hyprland.lua" "$HYPR_DIR/hyprland.lua.bak-swaync" 2>/dev/null || true
+        sed -i -E '/^[[:space:]]*hl\.exec_cmd\("[^"]*swaync/ s|^|-- replaced by hypr-osd-notify: |' \
+          "$HYPR_DIR/hyprland.lua"
+        echo "   -> swaync autostart commented out (backup: hyprland.lua.bak-swaync)"
+      else
+        echo "   -> no swaync autostart found in hyprland.lua"
+      fi
+      # A unit a previous session enabled would start it again at the next login.
+      if systemctl --user cat swaync.service >/dev/null 2>&1; then
+        systemctl --user disable --now swaync.service >/dev/null 2>&1 || true
+        echo "   -> swaync.service disabled (it was installed as a user unit)"
+      fi
+      pkill -x swaync 2>/dev/null || true
+      pkill -f 'swaync-clien[t]' 2>/dev/null || true
+      echo "   -> swaync and its client stopped"
+      # Start ours now, so the session is not left for the rest of the day with
+      # nothing owning the notification name. The autostart above does this at
+      # the next login; this is the same command, once.
+      if [ -x "$BIN_DIR/hypr-osd-notify" ]; then
+        setsid "$BIN_DIR/hypr-osd-notify" >/dev/null 2>&1 &
+        echo "   -> hypr-osd-notify started (it owns the notification name now)"
+      fi
+    fi
+
+    # The bar and the island used to run `swaync-client` for the notification
+    # buttons. That key is inert now - commented out rather than deleted, so the
+    # old value is still readable in the file.
+    for conf in "$OSD_CONFIG_DIR/bar.conf" "$OSD_CONFIG_DIR/island.conf"; do
+      if grep -qE '^[[:space:]]*notifications_command' "$conf" 2>/dev/null; then
+        sed -i -E '/^[[:space:]]*notifications_command/ s|^|# replaced by hypr-osd-notify: |' "$conf"
+        echo "   -> $(basename "$conf"): notifications_command commented out"
+      fi
+    done
 
     # The desktop's background, its lock screen and the idle timers. All three
     # configs belong to their own programs and are only written when missing -

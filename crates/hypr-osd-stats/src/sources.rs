@@ -1373,41 +1373,6 @@ pub fn set_brightness(percent: i32) {
 }
 
 // ---------------------------------------------------------------------------
-// The wireless radio (through rfkill)
-// ---------------------------------------------------------------------------
-
-/// Whether the wireless radio is on at all.
-///
-/// `rfkill` rather than `nmcli radio wifi`: nmcli *translates its values*, so a
-/// bar that greps its output for "enabled" reads "deaktiviert" on a German
-/// machine and gets the answer wrong. rfkill's `Soft blocked: yes/no` is
-/// kernel-defined and never localised.
-pub fn radio_on() -> bool {
-    parse_radio(&capture("rfkill", &["list", "wifi"]).unwrap_or_default())
-}
-
-fn parse_radio(text: &str) -> bool {
-    // Anything unreadable is "on": a machine with no wireless card has nothing
-    // to switch, and claiming the radio is off would be a lie with a button
-    // attached to it.
-    !text.lines().any(|line| {
-        line.trim()
-            .to_ascii_lowercase()
-            .starts_with("soft blocked: yes")
-            || line
-                .trim()
-                .to_ascii_lowercase()
-                .starts_with("hard blocked: yes")
-    })
-}
-
-/// Switch the wireless radio. `nmcli` is the tool that can do it; only its
-/// *output* is untrustworthy, never its arguments.
-pub fn set_radio(on: bool) {
-    spawn("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]);
-}
-
-// ---------------------------------------------------------------------------
 // Keyboard layout (through Hyprland)
 // ---------------------------------------------------------------------------
 
@@ -1730,21 +1695,6 @@ mod tests {
     #[test]
     fn a_backlight_that_claims_no_maximum_is_no_reading() {
         assert_eq!(backlight_percent(100.0, 0.0), None);
-    }
-
-    #[test]
-    fn a_blocked_radio_reads_as_off() {
-        let blocked = "1: phy0: Wireless LAN\n\tSoft blocked: yes\n\tHard blocked: no\n";
-        assert!(!parse_radio(blocked));
-        let on = "1: phy0: Wireless LAN\n\tSoft blocked: no\n\tHard blocked: no\n";
-        assert!(parse_radio(on));
-    }
-
-    #[test]
-    fn a_machine_without_a_radio_is_not_reported_as_switched_off() {
-        // No rfkill answer at all: nothing to switch, so the button must not
-        // claim the radio is off.
-        assert!(parse_radio(""));
     }
 
     #[test]

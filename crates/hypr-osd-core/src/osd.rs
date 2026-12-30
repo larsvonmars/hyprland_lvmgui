@@ -292,6 +292,11 @@ pub struct Osd {
     /// be a target too small to hit for the rest of the session.
     placement: RefCell<Placement>,
     width: Cell<i32>,
+    /// What the card does with the keyboard *right now*. [`Opts::keyboard`] is
+    /// the answer at start-up; an element whose card grows a page that has to be
+    /// typed into (the island's calendar) changes it at runtime and changes it
+    /// back when the page is gone.
+    keyboard: RefCell<Keyboard>,
     /// The dimmed tap catcher around a card opened by a finger (see
     /// [`Osd::tap_catcher`]).
     catcher: RefCell<Option<Catcher>>,
@@ -317,6 +322,7 @@ impl Osd {
         let pin = RefCell::new(opts.pin_output.clone());
         let placement = opts.placement;
         let width = opts.width;
+        let keyboard = RefCell::new(opts.keyboard);
         Rc::new_cyclic(|me| Osd {
             opts,
             app: app.clone(),
@@ -333,6 +339,7 @@ impl Osd {
             pin,
             placement: RefCell::new(placement),
             width: Cell::new(width),
+            keyboard,
             catcher: RefCell::new(None),
             tap_outside: RefCell::new(None),
             catcher_hole: RefCell::new(None),
@@ -436,6 +443,35 @@ impl Osd {
     pub fn set_width(&self, width: i32) {
         self.width.set(width);
         self.rebuild();
+    }
+
+    /// Take the keyboard - or give it back - without rebuilding the card.
+    ///
+    /// Every element starts as [`Opts::keyboard`] says, and for nearly all of
+    /// them that is `Keyboard::None` for the whole session. The island is the
+    /// exception: its homescreen is a glance, but the calendar page that grows
+    /// out of it has a title, a date and a feed URL to be typed into. So the
+    /// page takes the keyboard while it is up and hands it back on the way home,
+    /// and the compositor's state is changed in place rather than by rebuilding
+    /// a surface under the pointer.
+    pub fn set_keyboard(&self, keyboard: Keyboard) {
+        if *self.keyboard.borrow() == keyboard {
+            return;
+        }
+        *self.keyboard.borrow_mut() = keyboard;
+        let mode = match keyboard {
+            Keyboard::None => KeyboardMode::None,
+            Keyboard::Exclusive => KeyboardMode::Exclusive,
+        };
+        let surface = self.surface.borrow();
+        for window in surface.iter().chain(self.bars.borrow().iter()) {
+            window.window.set_keyboard_mode(mode);
+        }
+    }
+
+    /// What the card does with the keyboard right now.
+    pub fn keyboard(&self) -> Keyboard {
+        *self.keyboard.borrow()
     }
 
     /// Run `callback` when the application shuts down.
@@ -1080,8 +1116,10 @@ impl Osd {
         // The whole point of an OSD: it never takes the keyboard, so the window
         // you were typing in keeps focus while the card is up. The one element
         // that needs the keyboard (the switcher) asks for it through `Opts`,
-        // and then only for as long as its card is on screen.
-        window.set_keyboard_mode(match self.opts.keyboard {
+        // and then only for as long as its card is on screen. The island's
+        // calendar page changes its mind at runtime (see [`Osd::set_keyboard`]),
+        // so the current answer - not `Opts` - is what a rebuilt surface gets.
+        window.set_keyboard_mode(match *self.keyboard.borrow() {
             Keyboard::None => KeyboardMode::None,
             Keyboard::Exclusive => KeyboardMode::Exclusive,
         });

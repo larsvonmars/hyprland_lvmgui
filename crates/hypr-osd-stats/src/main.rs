@@ -70,7 +70,7 @@ use gtk::prelude::*;
 use hypr_osd_core::hover::{self, parse_open, Action, BarGeometry, Delays, Machine, Rect, Side};
 use hypr_osd_core::island::{Island, Origin};
 use hypr_osd_core::system;
-use hypr_osd_core::{css, hardware, run, state, Config, Content, Opts, Osd, Placement, SHADOW_PAD};
+use hypr_osd_core::{css, hardware, run, state, Config, Content, Opts, Osd, Placement};
 
 use view::StatsView;
 
@@ -196,7 +196,6 @@ impl Settings {
                 margin_top: config.i32("bar_margin_top", DEFAULT_BAR_MARGIN_TOP).max(0) as f64,
                 margin_x: config.i32("bar_margin_x", DEFAULT_BAR_MARGIN_X).max(0) as f64,
                 gap: config.i32("gap", DEFAULT_GAP).max(0) as f64,
-                shadow_pad: f64::from(SHADOW_PAD),
             },
             hot_width: config.i32("hot_width", DEFAULT_HOT_WIDTH).max(1) as f64,
             left_width: config.i32("left_width", DEFAULT_LEFT_WIDTH).max(80),
@@ -378,6 +377,23 @@ fn main() -> glib::ExitCode {
             }));
             let _ = panel.set(state.clone());
 
+            // The header's close button: the pointer's way out of a panel that was
+            // opened *pinned* - the homescreen's rail runs `show`, and a pinned
+            // panel is deliberately not watched by the pointer machine, so
+            // "leave it and it closes" does not apply to it.
+            {
+                let panel = state.clone();
+                let settings = settings.clone();
+                let shell = Rc::downgrade(osd);
+                node.on_close(Rc::new(move || {
+                    let Some(osd) = shell.upgrade() else {
+                        return;
+                    };
+                    let action = panel.borrow_mut().machine.dismiss();
+                    act(&panel, &osd, &settings, action);
+                }));
+            }
+
             // The first paint, before the surface is ever shown: the card has to
             // be *sized* before the hover machine can be told where it is, and a
             // panel that opened empty and filled in a second later would be a
@@ -524,9 +540,9 @@ fn main() -> glib::ExitCode {
                     // call `sources` directly (they *are* this element).
                     "wifi" => {
                         match args.get(1).map(String::as_str) {
-                            None => sources::set_radio(!sources::radio_on()),
-                            Some("on") => sources::set_radio(true),
-                            Some("off") => sources::set_radio(false),
+                            None => hardware::set_radio(!hardware::radio_on()),
+                            Some("on") => hardware::set_radio(true),
+                            Some("off") => hardware::set_radio(false),
                             Some("scan") => {
                                 // The read *is* the scan (`--rescan yes`), and it
                                 // answers on its own when the card has looked.
@@ -834,7 +850,7 @@ fn render_readings(panel: &Rc<RefCell<Panel>>, settings: &Rc<Settings>) {
 /// [`refresh_devices`] and [`refresh_wifi`]).
 fn render_slow(panel: &Rc<RefCell<Panel>>, settings: &Rc<Settings>) {
     let network = hardware::network(&settings.interface);
-    let radio = sources::radio_on();
+    let radio = hardware::radio_on();
     {
         let state = panel.borrow_mut();
         // The link's SSID, remembered for the network list: `iw` is the one read

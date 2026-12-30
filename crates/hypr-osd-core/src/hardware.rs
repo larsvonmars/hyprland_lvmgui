@@ -37,16 +37,41 @@ pub struct Volume {
 /// follows whatever output the user is on rather than a device name.
 pub const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
+/// `@DEFAULT_AUDIO_SOURCE@` - the microphone PipeWire picked, the input side of
+/// the same answer. The homescreen's microphone tile reads and mutes it without
+/// going through the system popup.
+pub const MICROPHONE: &str = "@DEFAULT_AUDIO_SOURCE@";
+
 /// Read the default sink, or `None` when WirePlumber is not there to ask.
 pub fn volume() -> Option<Volume> {
+    volume_of(SINK)
+}
+
+/// Read one endpoint - `SINK`, `MICROPHONE`, or a concrete device id - in the
+/// same shape. The microphone is not a special case of the sink; it is the same
+/// question asked of another default.
+pub fn volume_of(target: &str) -> Option<Volume> {
     let output = Command::new("wpctl")
-        .args(["get-volume", SINK])
+        .args(["get-volume", target])
         .output()
         .ok()?;
     if !output.status.success() {
         return None;
     }
     parse_volume(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The default microphone's level and mute state, or `None` when there is no
+/// input at all.
+pub fn microphone() -> Option<Volume> {
+    volume_of(MICROPHONE)
+}
+
+/// Flip one endpoint's mute state and walk away. `wpctl` answers once and
+/// leaves, but the caller is a card's click handler - `launch` keeps even that
+/// handful of milliseconds off the main loop.
+pub fn toggle_mute(target: &str) {
+    launch("wpctl", &["set-mute", target, "toggle"]);
 }
 
 /// `Volume: 0.55` or `Volume: 0.55 [MUTED]` - the same two shapes the volume
@@ -347,6 +372,50 @@ fn field(text: &str, key: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Whether the wireless radio is on at all - a different question from "is it
+/// connected to something", and the one the homescreen's Wi-Fi tile needs to
+/// tell "off" from "nothing joined".
+///
+/// `rfkill` rather than `nmcli radio wifi`: nmcli *translates its values*, so a
+/// card that greps its output for "enabled" reads "deaktiviert" on a German
+/// machine and gets the answer wrong. rfkill's `Soft blocked: yes/no` is
+/// kernel-defined and never localised.
+pub fn radio_on() -> bool {
+    parse_radio(&capture("rfkill", &["list", "wifi"]).unwrap_or_default())
+}
+
+/// Anything unreadable is "on": a machine with no wireless card has nothing to
+/// switch, and claiming the radio is off would be a lie with a button attached
+/// to it.
+fn parse_radio(text: &str) -> bool {
+    !text.lines().any(|line| {
+        let line = line.trim().to_ascii_lowercase();
+        line.starts_with("soft blocked: yes") || line.starts_with("hard blocked: yes")
+    })
+}
+
+/// Switch the wireless radio. `nmcli` is the tool that can do it; only its
+/// *output* is untrustworthy, never its arguments.
+pub fn set_radio(on: bool) {
+    launch("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]);
+}
+
+/// A command's stdout, trimmed, or `None` when it could not be run or failed.
+/// The radio check is the only read here that needs it; `run` deliberately
+/// throws output away.
+fn capture(program: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +501,21 @@ mod tests {
         // Beyond the ends of the scale it is clamped rather than negative.
         assert_eq!(dbm_to_percent(-30), 100);
         assert_eq!(dbm_to_percent(-120), 0);
+    }
+
+    #[test]
+    fn the_radio_is_off_when_either_block_says_so() {
+        // `rfkill list wifi` prints one paragraph per radio; a soft block is the
+        // user switching it off, a hard block a switch on the machine.
+        let blocked = "0: phy0: Wireless LAN\n\tSoft blocked: yes\n\tHard blocked: no\n";
+        assert!(!parse_radio(blocked));
+        let hard = "0: phy0: Wireless LAN\n\tSoft blocked: no\n\tHard blocked: yes\n";
+        assert!(!parse_radio(hard));
+        let on = "0: phy0: Wireless LAN\n\tSoft blocked: no\n\tHard blocked: no\n";
+        assert!(parse_radio(on));
+        // No wireless card at all, or no rfkill to ask: there is nothing to
+        // switch, so "on" is the answer that leaves the button alone.
+        assert!(parse_radio(""));
     }
 
     #[test]

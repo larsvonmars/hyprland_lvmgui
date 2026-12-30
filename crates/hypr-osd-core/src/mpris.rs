@@ -40,7 +40,13 @@ const FORMAT: &str = "{{status}}\u{1f}{{title}}\u{1f}{{artist}}\u{1f}{{album}}\u
 /// One call covers the whole island tile - the track, how far into it we are, and
 /// the three properties its buttons wear - because asking for them in separate
 /// calls would fork `playerctl` four times per heartbeat.
-const PLAYBACK_FORMAT: &str = "{{title}}\u{1f}{{artist}}\u{1f}{{album}}\u{1f}{{mpris:artUrl}}\u{1f}{{playerName}}\u{1f}{{status}}\u{1f}{{position}}\u{1f}{{mpris:length}}\u{1f}{{shuffle}}\u{1f}{{loop}}\u{1f}{{volume}}";
+///
+/// `xesam:url` is the last field and the odd one out: it is not something the
+/// tile *draws*, it is what makes a track playable a second time (the island's
+/// recently-played rows hand it back to [`open`]). A player that streams reports
+/// the stream here, and one playing a local file reports its `file://` URL, which
+/// is exactly the value `playerctl open` takes.
+const PLAYBACK_FORMAT: &str = "{{title}}\u{1f}{{artist}}\u{1f}{{album}}\u{1f}{{mpris:artUrl}}\u{1f}{{playerName}}\u{1f}{{status}}\u{1f}{{position}}\u{1f}{{mpris:length}}\u{1f}{{shuffle}}\u{1f}{{loop}}\u{1f}{{volume}}\u{1f}{{xesam:url}}";
 
 const SEPARATOR: char = '\u{1f}';
 
@@ -243,6 +249,7 @@ pub fn parse_playback(line: &str) -> Option<Playback> {
         shuffle: yes(fields.next().unwrap_or_default()),
         repeat: Repeat::parse(fields.next().unwrap_or_default()),
         volume: number(fields.next().unwrap_or_default()),
+        url: fields.next().unwrap_or_default().trim().to_owned(),
     })
 }
 
@@ -263,6 +270,10 @@ pub struct Playback {
     /// one. This is not the sink's volume: a player at 40% of a sink at 80% is an
     /// ordinary state, and the sink's step belongs to the volume element.
     pub volume: Option<f64>,
+    /// `xesam:url` - where the track is, as the player spells it (`file:///…` for
+    /// a local file, the stream's URL for a radio). Empty when the player says
+    /// nothing, which is the mark that a track cannot be opened again.
+    pub url: String,
 }
 
 impl Playback {
@@ -397,6 +408,17 @@ pub fn set_shuffle(player: &Player, on: bool) -> Result<(), String> {
 /// Walk the repeat cycle: none → this track → the whole queue.
 pub fn set_repeat(player: &Player, repeat: Repeat) -> Result<(), String> {
     run(player, &["loop", repeat.verb()]).map(|_| ())
+}
+
+/// Ask the player to open `uri` - a `file://` path or a stream URL, as
+/// `xesam:url` reported it.
+///
+/// This is what a recently-played row does, and the one command here that changes
+/// *what* is loaded rather than how it plays. A player that cannot open the URI
+/// answers with an error, which [`mpris::run`]'s caller prints and then forgets:
+/// the next [`playback`] reads whatever the player decided to do.
+pub fn open(player: &Player, uri: &str) -> Result<(), String> {
+    run(player, &["open", uri]).map(|_| ())
 }
 
 /// Set the player's *own* volume, `0.0..=1.0`.
@@ -565,10 +587,23 @@ mod tests {
         assert!(playback.shuffle);
         assert_eq!(playback.repeat, Repeat::Track);
         assert_eq!(playback.volume, Some(0.4));
+        // A player that does not answer `xesam:url` (this line stops at the
+        // volume): the track simply cannot be opened again.
+        assert_eq!(playback.url, "");
         // Where a click three quarters along the bar lands.
         assert_eq!(playback.second_at(0.75), 225);
         // A fraction from somewhere other than a pointer is clamped, not trusted.
         assert_eq!(playback.second_at(2.0), 300);
+    }
+
+    #[test]
+    fn a_playback_line_carries_the_tracks_location() {
+        // VLC's answer with `xesam:url` as the last field - what the island's
+        // recently-played rows hand back to `playerctl open`.
+        let line = "First Track\u{1f}Beyoncé\u{1f}Test Album\u{1f}file:///tmp/art.png\u{1f}vlc\u{1f}Playing\u{1f}10785903\u{1f}300386331\u{1f}true\u{1f}Track\u{1f}0.4\u{1f}file:///music/Beyonc%C3%A9/01.flac";
+        let playback = parse_playback(line).expect("a well-formed line");
+        assert_eq!(playback.url, "file:///music/Beyonc%C3%A9/01.flac");
+        assert_eq!(playback.volume, Some(0.4));
     }
 
     #[test]

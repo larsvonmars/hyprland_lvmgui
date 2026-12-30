@@ -17,6 +17,7 @@
 -- paths; `$HOME` style expansion happens in sh, not here, so they stay literal.
 local bar = "@BAR_OSD_BIN@"
 local island = "@ISLAND_OSD_BIN@"
+local notify_osd = "@NOTIFY_OSD_BIN@"
 local stats = "@STATS_OSD_BIN@"
 local bluetooth_osd = "@BLUETOOTH_OSD_BIN@"
 local volume_osd = "@VOLUME_OSD_BIN@"
@@ -44,6 +45,12 @@ if AUTOSTART then
     -- `hyprctl reload` later re-parses the config but does not re-run it
     -- (that is what makes it "once", like `exec-once`).
     hl.on("hyprland.start", function()
+        -- The notification daemon comes first: it owns
+        -- org.freedesktop.Notifications, which every program that raises a
+        -- notification sends to, and the bar's middle badge reads its list. Up
+        -- before the bar, so the first notification of the session has
+        -- somewhere to go.
+        hl.exec_cmd(notify_osd)
         hl.exec_cmd(bar)
         -- The island popup is a program of its own because a GTK widget cannot
         -- paint outside its own window: the panel that unfolds from the bar's
@@ -251,7 +258,6 @@ hl.bind("XF86AudioMute", hl.dsp.exec_cmd(volume_osd .. " toggle"), {
 -- popup (the readings, the pending updates, and the switches: bluetooth, the
 -- link, the sound, the power profile, presentation mode, brightness and the
 -- keyboard layout).
---
 -- Neither is a window that opens: each is a second layer-shell surface of its
 -- own, hanging below the bar, which is why each is its own program (a GTK widget
 -- cannot paint outside the window it lives in). The bar asks for the panel when
@@ -262,7 +268,7 @@ hl.bind("XF86AudioMute", hl.dsp.exec_cmd(volume_osd .. " toggle"), {
 -- The verbs are for scripting and for testing; both reach the running daemon
 -- over D-Bus:
 --
---     hypr-osd-island open [connector] | close | toggle | show | status
+--     hypr-osd-island open [connector] | close | toggle | show | status | notify
 --     hypr-osd-stats  open [connector] [x y w h] | close | toggle | show | wifi | status
 --
 -- `status` is the fastest way to answer "why does the popup say that", and it
@@ -284,6 +290,44 @@ hl.bind("XF86AudioMute", hl.dsp.exec_cmd(volume_osd .. " toggle"), {
 -- `systemd-inhibit` child: it is released when the element exits, so a stale
 -- block cannot outlive the session's UI.
 
+
+------------------------------------
+---- NOTIFICATIONS (no binds) ------
+------------------------------------
+
+-- The desktop's notifications are the collection's own now (`hypr-osd-notify`,
+-- started above). It owns org.freedesktop.Notifications, so `notify-send` and
+-- every other program that raises a notification is answered here. swaync is
+-- taken out of the autostart by the installer, because only one process can own
+-- that name - and the installer says so if it finds the line.
+--
+-- What that buys: a notification's moment on screen is the bar's own middle
+-- capsule *extending downwards* - a second row appears under the player, the
+-- badge and the clock for a few seconds, the notification fades in inside it,
+-- and both leave again. There is no second window and no card: the popup is the
+-- pill. The list itself is served over the daemon's own interface instead of
+-- being read off the bus. The bar's middle capsule wears a bell and the unread
+-- count while something waits; a click on it - or on the preview, or on the
+-- clock beside it - opens the island on its notification page, and a long press
+-- flips do-not-disturb. That page lists every notification the daemon holds,
+-- with the sender's own buttons and a close mark on every row.
+--
+-- The daemon itself draws nothing (like `hypr-osd-energy`): it is the store and
+-- the switch. How long a preview stays is the *bar's* setting (`toast_ms` in
+-- bar.conf, 0 turns it off), because it is the bar being interrupted.
+--
+-- There is no keybinding, on purpose: the badge is the way in, the same way the
+-- button at the bar's left end is the way into the applications panel. The verbs
+-- are for scripting, and for answering "why did no preview appear":
+--
+--     hypr-osd-notify status                 who owns the name, what is waiting
+--     hypr-osd-notify dnd [on|off|toggle]    no new previews; the list keeps filling
+--     hypr-osd-notify dismiss <id> | clear   take one / every notification away
+--     hypr-osd-notify send <summary> [body]  raise one of our own
+--
+-- `~/.config/hypr-osd/notify.conf` holds the history size and the do-not-disturb
+-- key the bar's long press and the centre's switch both write; the preview's
+-- timing and width live in bar.conf.
 
 ------------------------------------
 ---- THE MEDIA CARD (no binds) -----

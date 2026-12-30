@@ -1,8 +1,9 @@
 //! Where the pointer is, and what that means for a panel.
 //!
 //! Three of this desktop's surfaces unfold from the bar: the island popup from
-//! the clock at the bar's right end; the system popup from the status pill just
-//! left of it; and the applications panel from the button at the left end. All
+//! the capsule in the middle (the clock, with the player beside it); the system
+//! popup from the status pill just left of the right end; and the applications
+//! panel from the button at the left end. All
 //! work the same way - the bar's pill *asks* for the panel when the pointer
 //! arrives, and the panel decides when to go away again, because leaving it means
 //! moving somewhere the bar cannot see: onto the panel itself.
@@ -136,12 +137,12 @@ pub struct BarGeometry {
     pub margin_top: f64,
     /// The inset at each side of the screen - the bar's own `margin_x`.
     pub margin_x: f64,
-    /// The gap between the bar's bottom edge and the panel's top edge.
+    /// The gap between the bar's bottom edge and the panel's top edge - and the
+    /// *whole* of it. A panel is drawn on a canvas the size of the screen (see
+    /// `core::island`), not in a surface of its own with a transparent frame
+    /// around the card, so there is no shadow margin to keep back: every pixel
+    /// between the bar and the panel's first row is one this config asked for.
     pub gap: f64,
-    /// The transparent frame the shell keeps around a card (its `SHADOW_PAD`),
-    /// so the shadow is not clipped. The panel's *visible* edge is this far
-    /// inside the surface, and it is the visible edge a pointer has to be over.
-    pub shadow_pad: f64,
 }
 
 /// Which pill a panel unfolds from, and therefore where it hangs.
@@ -154,18 +155,18 @@ pub enum Side {
     /// rectangle with `open` (see `hypr-osd-apps`). This side is where a
     /// hand-typed `open` puts its fallback strip.
     Left,
-    /// The middle of the bar, for a pill that is the bar's centre child. No
-    /// element uses this any more - the player is the centre child now and it
-    /// owns no panel - but it is the exact case of "derive the zone from the
-    /// monitor" and the other two are the lesson that you usually cannot.
+    /// The middle of the bar, for the centre capsule - the clock, and the player
+    /// beside it while there is one (see `hypr-osd-island`). The capsule is the
+    /// bar's centre child, but it is as wide as the track it shows, so even this
+    /// zone is sent rather than derived: the bar measures the capsule and hands
+    /// the rectangle over.
     Centre,
-    /// The right end of the bar - the clock and the island popup under it, and
-    /// the status pill with the system popup under it, each with its right edge
-    /// flush with the bar's. There is no deriving these: the tray and the power
-    /// button sit between the two, so how far from the edge either one starts
+    /// The right end of the bar - the status pill with the system popup under it,
+    /// its right edge flush with the bar's. There is no deriving that: the tray
+    /// and the power button sit beside it, so how far from the edge it starts
     /// depends on what else is in the bar. The bar hands the status pill's
-    /// rectangle over (see `hypr-osd-stats`); the clock is the bar's last child,
-    /// so its zone is simply the right end `hot_width` wide.
+    /// rectangle over (see `hypr-osd-stats`), and a hand-typed `open` that sends
+    /// none falls back to the right end `hot_width` wide.
     Right,
 }
 
@@ -198,7 +199,7 @@ pub fn pill_rect(monitor: Rect, bar: BarGeometry, hot_width: f64, side: Side) ->
 }
 
 /// Where a panel of `size` sits: under the bar, on the same side as its pill,
-/// with the same gap and the same shadow inset as the surface around it.
+/// with the same gap on every side.
 pub fn panel_rect(monitor: Rect, bar: BarGeometry, side: Side, size: (f64, f64)) -> Rect {
     let centre = monitor.centre_x();
     let right = monitor.x + monitor.width - bar.margin_x;
@@ -212,7 +213,11 @@ pub fn panel_rect(monitor: Rect, bar: BarGeometry, side: Side, size: (f64, f64))
             // end read as one object.
             Side::Right => right - size.0,
         },
-        y: monitor.y + bar.margin_top + bar.height + bar.gap + bar.shadow_pad,
+        // Straight under the bar's bottom edge, one gap down: the shape the
+        // panel draws starts at the pill and *is* the connection between the
+        // two, so a shadow frame's worth of clearance here would be a band of
+        // empty card above the first row.
+        y: monitor.y + bar.margin_top + bar.height + bar.gap,
         width: size.0,
         height: size.1,
     }
@@ -389,6 +394,26 @@ impl Machine {
         self.out_since = None;
     }
 
+    /// Hand a pinned panel back to the pointer, with the panel still up.
+    ///
+    /// The island's calendar page takes the panel over (and pins it, so typing
+    /// into a form cannot be interrupted by a pointer that wandered off the
+    /// card). Going back to the homescreen hands it back: the panel stays up,
+    /// and leaving it starts the close delay from *now* - otherwise the first
+    /// sample after the hand-back would see a pointer that had been away for as
+    /// long as the page was open and shut the panel at once.
+    pub fn resume(&mut self, now: Instant) {
+        self.phase = Phase::Open;
+        self.hover_since = None;
+        self.out_since = Some(now);
+    }
+
+    /// Whether the panel is up because somebody asked for it, rather than
+    /// because the pointer is near it.
+    pub fn is_pinned(&self) -> bool {
+        self.phase == Phase::Pinned
+    }
+
     /// Whether the panel is on screen.
     pub fn is_open(&self) -> bool {
         matches!(self.phase, Phase::Open | Phase::Pinned)
@@ -513,7 +538,6 @@ mod tests {
                 margin_top: 8.0,
                 margin_x: 12.0,
                 gap: 6.0,
-                shadow_pad: 18.0,
             },
         )
     }
@@ -530,13 +554,10 @@ mod tests {
         assert!(pill.y < monitor.y + bar.margin_top);
         assert!(pill.bottom() > monitor.y + bar.margin_top + bar.height);
 
-        // The panel hangs below the bar, centred, at the size it will be - its
-        // visible edge, so one shadow-width inside the surface's own margin.
+        // The panel hangs below the bar, centred, at the size it will be - one
+        // gap under the bar's bottom edge, which is the shape's own neck.
         assert!((panel.centre_x() - monitor.centre_x()).abs() < 0.001);
-        assert_eq!(
-            panel.y,
-            monitor.y + bar.margin_top + bar.height + bar.gap + bar.shadow_pad
-        );
+        assert_eq!(panel.y, monitor.y + bar.margin_top + bar.height + bar.gap);
         assert_eq!(panel.height, 300.0);
     }
 
@@ -557,10 +578,7 @@ mod tests {
         // The panel hangs under the bar with its left edge on the bar's margin,
         // and the same gap as the other two panels.
         assert_eq!(panel.x, bar_left);
-        assert_eq!(
-            panel.y,
-            monitor.y + bar.margin_top + bar.height + bar.gap + bar.shadow_pad
-        );
+        assert_eq!(panel.y, monitor.y + bar.margin_top + bar.height + bar.gap);
     }
 
     #[test]
@@ -579,10 +597,7 @@ mod tests {
         // object; its top edge is below the bar by the same gap as the centre
         // panel's.
         assert_eq!(panel.x + panel.width, bar_right);
-        assert_eq!(
-            panel.y,
-            monitor.y + bar.margin_top + bar.height + bar.gap + bar.shadow_pad
-        );
+        assert_eq!(panel.y, monitor.y + bar.margin_top + bar.height + bar.gap);
     }
 
     #[test]

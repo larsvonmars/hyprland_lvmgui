@@ -31,16 +31,38 @@ all from one set of readings. One of them carries the session's tray.
 See also `crates/hypr-osd-island` (the panel under the bar's player pill: a player tile that
 carries the cover, the transport, shuffle/repeat, the player's own volume and a
 chip per running player - and reads MPRIS itself, because a click on its progress
-bar or a chip changes what it shows; its notification hub is read in two halves:
-the *state* from `swaync-client -swb`, and the notifications themselves -
-application, summary, icon - off the bus with `busctl --user --json=short monitor
-org.freedesktop.Notifications`, because swaync publishes no list of them),
+bar or a chip changes what it shows; plus a **notification centre** page that lists
+every notification `hypr-osd-notify` holds, with the sender's own buttons and a
+close mark - and the tiles' three-row glance at the same list),
 `-stats` (the system popup), `-bluetooth` (the manager card the system popup's
 bluetooth tile opens), `-switcher` and `-overview` (the two window cards),
 `-launcher` (the search card on SUPER + SPACE, which took over from the separate
 `linux-launchpad` Tauri app) and `-apps` (that app's *main window* - the grid of
 everything installed - rebuilt as a card that unfolds from the bar's left-end
 button on hover, like the island and the system popup).
+
+The island's rail also carries a **Wallpaper** page (`src/wallpaper.rs`): hyprpaper
+drawn rather than listed - a hero of the picture in force, a chip per output (each
+screen can wear its own picture and fit mode, with link/unlink marks to copy one
+picture everywhere or drop an override), a filterable grid of thumbnails over the
+folders in `wallpaper.conf`'s `library`, and every knob the daemon reads at
+start-up (slideshow pace/order/recursion, folder chips, splash and `ipc`), plus
+the two chips that hand the picture to the lock screen and the greeter. It replaced
+the settings window's Wallpaper page: a picker has to be looked at. The body
+scrolls inside a cap taken from the screen the bar is on, and the page takes the
+keyboard because the filter is typed into. `core::wallpaper` holds the model
+(per-output `monitor.<output>` keys, `absolute()` for paths, `ipc_arguments`, the
+multi-block generated config).
+
+The island's rail also carries the player's own **Media** page (`src/media.rs`):
+the tile grown up, with a cairo-drawn record that turns on its frame clock while
+something plays *and* the page is showing (GTK CSS has no transform - a spinning
+widget has to be drawn), the same seek/transport/volume blocks as the tile
+(`SeekBlock`/`TransportRow`/`VolumeRow` in `view.rs`, so the two surfaces cannot
+disagree), a **recently played** row read from `~/.config/hypr-osd/media-recent`
+(click = `playerctl open` with the `xesam:url` the track was played from; `status`
+and `hypr-osd-island recent [clear]` read and clear it) and Spotify/VLC launch
+buttons from `spotify_command`/`vlc_command` in `island.conf`.
 
 ## Tech stack
 
@@ -77,7 +99,10 @@ button on hover, like the island and the system popup).
   parser, the async read chain, the pair/trust/connect chain and the
   timeout-bounded scan, shared by the system popup's compact tile and the manager
   card), `monitors.rs` (the focused output,
-  and every output), `touch.rs` (the finger and the tablet: whether the machine
+  and every output), `notify.rs` (the notification model and its D-Bus client:
+  `Item`/`State` as JSON, the ages, and `Client` - `State`, `Dismiss`,
+  `DismissAll`, `Invoke`, `SetDnd` and the `Changed` signal - which the bar's
+  badge and the island's centre both read), `touch.rs` (the finger and the tablet: whether the machine
   has a touchscreen, whether it is folded into a tablet right now - the
   compositor's tablet-mode switch is only reachable as a *bind*, so the binds
   write a flag in `$XDG_RUNTIME_DIR` and this watches it - `is_touch()` for a
@@ -95,8 +120,9 @@ button on hover, like the island and the system popup).
   `lock.rs` (the **whole** lock screen, generated from `lock.conf` + the palette
   into `~/.config/hypr/hyprlock.conf` - general/auth/animations/background and the
   shape, label and input-field widgets), `wallpaper.rs` (hyprpaper's config,
-  generated from `wallpaper.conf`, plus the IPC argument that applies a picture at
-  once), `login.rs` (SDDM's `theme.conf` and the `magick` rendering of the
+  generated from `wallpaper.conf` as a fallback block plus one block per output,
+  plus the IPC requests that apply every picture at once - the model the island's
+  Wallpaper page drives), `login.rs` (SDDM's `theme.conf` and the `magick` rendering of the
   greeter's background, from `login.conf`; its palette keys fall back to
   `theme.css` when the file leaves one unset, like the lock screen's, and
   `install_script()` is the installer the page runs through sudo).
@@ -105,12 +131,35 @@ button on hover, like the island and the system popup).
   and the three clusters: left corner, the player in the middle, right corner;
   plus the workspace row's accent capsule, which glides to the new pill from a
   tick callback because GTK CSS cannot animate a widget's position),
-  `hypr.rs` (the workspace row and title, from the event socket), `tray.rs` (the
+  `hypr.rs` (the workspace row and the focused window's class/title, from the
+  event socket), `tray.rs` (the
   StatusNotifier host), `bar.css`. Its far-left pill is the applications button:
   the pointer arriving on it (or a click) runs `apps_command` with `open`, the
   connector and the measured pill rectangle (`hardware::launch`, never a wait),
   and the pill wears `panel-open` while the flag in `state::apps_panel` says the
-  panel is up.
+  panel is up. The middle capsule holds the player, the **notification badge**
+  (a bell and the unread count, present only while something waits; click →
+  `island notify`, long press → `SetDnd` through `core::notify::Client`), the
+  clock - and, for a few seconds after something arrives, the **preview**: the
+  capsule *grows downwards*, a second row appearing under the player/badge/clock
+  with the notification fading in inside it (`ToastPill` in `view.rs`; height and
+  opacity interpolated on a frame callback, because GTK CSS has no size
+  transitions). The bar's surface is built [`TOAST_ROOM`] taller than the bar so
+  the room is already there - a mapped layer surface grows but does not shrink,
+  so resizing it mid-animation is the trap this avoided; the strip is
+  transparent and click-through by `ignore_alpha`. The preview's words are capped
+  to the capsule's own width, so the first row never moves.
+- `crates/hypr-osd-notify/` — element #11, the **notification daemon**, and the
+  collection's replacement for `swaync`: `main.rs` (owning
+  `org.freedesktop.Notifications` and answering it, the in-memory store, the DND
+  key in `notify.conf`, the `com.schells2.osd.Notify` control interface and the
+  verbs). **Headless** like `hypr-osd-energy`: it hands `run()` a widget it never
+  shows and draws nothing at all - a notification's moment on screen is the
+  bar's own capsule extending (`toast_ms` in `bar.conf`), so there is no toast
+  surface, no card geometry and no expiry timer. The sender's `expire_timeout`
+  is ignored on purpose; a notification lives until it is dismissed or history
+  pushes it out, and that list is what the bar's badge and the island's centre
+  read.
 - `crates/hypr-osd-stats/` — the system popup: `main.rs` (verbs, the readings
   and the heartbeat), `sources.rs` (the wifi, power and volume reads; bluetooth
   comes from `core::bluetooth`), `view.rs` (the gauges, the controls table and
@@ -158,12 +207,13 @@ button on hover, like the island and the system popup).
   `core::settings::SHORTCUTS`; a test reads `scripts/hyprland/osd.lua` at compile
   time and requires its binds and the page's bound rows to name each other, so a
   key added to the template can never be missing from the window. The third tab,
-  **Appearance**, holds the desktop's three faces - `Applies::Wallpaper`
-  (`core::wallpaper`), `Applies::Lock` (`core::lock`) and `Applies::Login`
-  (`core::login`) - whose rows are `Kind::Path`/`Kind::PathFolder` (a text field
-  with GTK's file chooser, plus a folder picker for hyprpaper's slideshow) where
-  the value is a picture, and whose runtime `Kind::Actions` rows point the lock
-  and login screens at the wallpaper in one click. The Login screen page's
+  **Appearance**, holds the desktop's two other faces - `Applies::Lock`
+  (`core::lock`) and `Applies::Login` (`core::login`) - whose rows are
+  `Kind::Path`/`Kind::PathFolder` (a text field with GTK's file chooser, plus a
+  folder picker) where the value is a picture, and whose runtime `Kind::Actions`
+  rows relate the lock screen to the wallpaper. The wallpaper itself has no page
+  here: it is the island's (`crates/hypr-osd-island/src/wallpaper.rs`), where the
+  pictures can be seen. The Login screen page's
   **Install** action runs the theme's `install.sh` (from `core::login::install_script`)
   through `sudo` in a terminal - `terminal_command` on the Settings page, since a
   layer surface has no TTY to ask for a password on - and holds the window open so
@@ -262,14 +312,20 @@ pkill -f 'hypr-osd-app[s]'              # a bracket: the pattern matches the
   looks wrong or is missing from a monitor.
 - `hypr-osd-island status` prints the panel's geometry, whether it is up, and the
   notification rows it would draw (application, summary, age) - the quickest way
-  to tell "the bus feed is empty" from "the tile is misdrawn". The rows come from
-  `busctl --user --json=short monitor org.freedesktop.Notifications`; the same
-  command by hand is how a parsing question is answered, and `notify-send -a App
-  -i icon "summary" "body"` is how a row is produced on demand. It also prints
-  `media`, `controls` (shuffle, repeat, the player's volume) and `players` (the
-  list, merged, and which one is being followed) - a *fresh* read, so it answers
-  with the panel down; `vlc` plus `playerctl` is enough to exercise the cover, the
-  progress bar and the two toggles (`ffmpeg` can build a track with a cover).
+  to tell "the daemon holds nothing" from "the tile is misdrawn". It also prints
+  `media`, `controls` (shuffle, repeat, the player's volume), `players` (the
+  list, merged, and which one is being followed) and `page` (home, media,
+  calendar or notifications) - a *fresh* read, so it answers with the panel
+  down; `vlc` plus `playerctl` is enough to exercise the cover, the progress bar
+  and the two toggles (`ffmpeg` can build a track with a cover).
+- `hypr-osd-notify status` prints who owns `org.freedesktop.Notifications`, the
+  DND state, what is waiting and the toast stack - the fastest way to answer "why
+  did no toast appear" (name held by swaync? `dnd = true` in notify.conf?).
+  `hypr-osd-notify send <summary> [body]` raises one from the daemon itself, so
+  the card path can be tested without another program; `dismiss`/`clear`/`show`
+  mirror the centre's buttons, and `notify-send -a App -i icon "summary" "body"`
+  is how a real sender is produced. The bar's `status` has a `notified` line with
+  the same count its badge wears.
 - A bar that has stopped answering the D-Bus verbs is a main loop parked in a
   blocking wait: `ps -L -p <pid> -o tid,stat,wchan,comm` (a `do_wait` on the first
   thread is `Command::status`/`.wait()`). Use `hardware::launch` instead.

@@ -41,6 +41,9 @@
 //! * [`bluetooth`] - the controller, the devices BlueZ knows and the actions a
 //!   card can take on them, shared by the system popup's compact tile and the
 //!   `hypr-osd-bluetooth` manager.
+//! * [`clipboard`] - the clipboard *history*: what was copied, kept in a file by
+//!   a `wl-paste --watch` follower, classified by what kind of thing it is and
+//!   read back by the island's clipboard tray.
 //! * [`lock`] - the lock screen's generated half: the palette and the knobs, as
 //!   the variables `hyprlock.conf` is written in terms of.
 //! * [`icons`] - a window's class turned into the application's icon.
@@ -62,6 +65,7 @@
 pub mod apps;
 pub mod art;
 pub mod bluetooth;
+pub mod clipboard;
 pub mod config;
 pub mod css;
 pub mod desktop;
@@ -78,6 +82,7 @@ pub mod lock;
 pub mod login;
 pub mod monitors;
 pub mod mpris;
+pub mod notify;
 mod osd;
 pub mod output;
 pub mod settings;

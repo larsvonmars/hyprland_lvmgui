@@ -502,6 +502,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hypr-osd-notify"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "hypr-osd-core",
+]
+
+[[package]]
 name = "hypr-osd-overview"
 version = "0.1.0"
 dependencies = [

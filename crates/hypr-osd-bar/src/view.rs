@@ -1,12 +1,15 @@
 //! The bar itself: one row, three sections, and the pills in them.
 //!
 //! Left: the button that opens the applications panel, then the workspaces, then
-//! the focused window's title. Centre: the player - the cover and the track, the
-//! one thing in the bar that is not about this machine, and the handle for the
-//! island popup (hover it and the panel unfolds; see the `hypr-osd-island`
-//! element). Right: the tray and the windows put away, the combined status pill
-//! (link, sound, battery), the power button - and at the far end the clock, which
-//! is a reading and nothing more.
+//! the mark of the focused window's application. Centre: the clock and, when
+//! there is one, the player - the cover and the track, the one thing in the bar
+//! that is not about this machine. The two share one capsule because that capsule
+//! is the handle for the island popup (hover it and the panel unfolds; see the
+//! `hypr-osd-island` element): a player that had nothing to play would take the
+//! handle with it, and with the handle the way into the notification hub and the
+//! calendar, for as long as the room stayed quiet. Right: the tray and the
+//! windows put away, the combined status pill (link, sound, battery) and the
+//! power button.
 //!
 //! The view owns no state of its own beyond what the last render put on screen.
 //! Everything it shows is handed to it by `main` (a snapshot from Hyprland, a
@@ -29,9 +32,9 @@
 //! The pills' marks are drawn a few pixels larger while the machine is a tablet;
 //! the class that grows the rest is the shell's (`window.osd.touch`).
 //!
-//! A `gtk::CenterBox` is what keeps the player in the middle: its centre child is
-//! centred on the *bar*, not on the space left over between the two sides, which
-//! is what an ordinary box with three children would give.
+//! A `gtk::CenterBox` is what keeps the centre capsule in the middle: its centre
+//! child is centred on the *bar*, not on the space left over between the two
+//! sides, which is what an ordinary box with three children would give.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -45,6 +48,7 @@ use hypr_osd_core::hardware::{self as sources, Battery, Charging, Network, Volum
 use hypr_osd_core::hover::Side;
 use hypr_osd_core::icons::{self, names};
 use hypr_osd_core::mpris::Track;
+use hypr_osd_core::notify::{self, Item, State};
 use hypr_osd_core::text;
 use hypr_osd_core::touch;
 use hypr_osd_core::windows::Window;
@@ -78,6 +82,39 @@ const MEDIA_ART: i32 = 22;
 /// own mark, because it is a note about the track rather than a reading of the
 /// machine.
 const MEDIA_HINT: i32 = 12;
+
+/// The sender's badge in the notification preview, and the drawing inside it.
+/// Smaller than the player's cover: the preview is a sentence, and the mark is
+/// only there to say who is talking.
+const TOAST_ART: i32 = 20;
+const TOAST_ICON: i32 = 12;
+/// The row's own horizontal padding and the gap between badge and words, in the
+/// one place code has to know about them: the words are capped so that the row's
+/// natural width never exceeds the capsule's first row (see `ToastPill::fill`).
+/// They mirror `box.toast-content` and the box's spacing in `bar.css`.
+const TOAST_INSET: i32 = 20 + 7;
+
+/// The room the bar's *surface* keeps under the capsule for a preview - one row
+/// of two small lines, plus a pixel or two of breathing space.
+///
+/// It is reserved when the surface is built rather than when a notification
+/// arrives, for two reasons: a layer surface that is resized mid-animation makes
+/// every frame a configure round-trip, and this collection has already learnt
+/// that a mapped layer surface grows but does not shrink. The room is
+/// transparent and click-through (the `ignore_alpha` layer rule), so it costs
+/// nothing while no preview is showing.
+const TOAST_ROOM: i32 = 40;
+
+/// How much room a bar on this machine keeps for a preview.
+///
+/// A tablet draws the two lines [`TOUCH_ICON_EXTRA`]-ish larger (see `bar.css`),
+/// so its row needs a few pixels more.
+fn toast_room(tablet: bool) -> i32 {
+    match tablet {
+        true => TOAST_ROOM + 4,
+        false => TOAST_ROOM,
+    }
+}
 
 /// What separates the parts of a pill's face. A word of its own rather than a
 /// character inside one of the readings, so it reads as a separator and not as
@@ -357,17 +394,18 @@ impl Aside {
 
 /// The three groups a pill can belong to, and which of them steps aside.
 ///
-/// The bar is three capsules with a player between them, so "make room" means
-/// different things depending on which pill a panel came out of:
+/// The bar is three capsules with the clock and the player in the middle, so
+/// "make room" means different things depending on which pill a panel came out
+/// of:
 ///
 /// * the applications panel unfolds from the **left** end - its card is wide, so
 ///   it covers the left capsule and the middle of the bar;
 /// * the system popup unfolds from the **right** end - its card covers the right
 ///   capsule and the middle;
-/// * the island popup unfolds from the **player itself**, and both outer groups
-///   retract to leave the player alone in the middle.
+/// * the island popup unfolds from the **centre capsule itself** (the clock and
+///   the player), and both outer groups retract to leave it alone in the middle.
 ///
-/// The player is retracted by *both* side panels: it sits between them, and a
+/// The centre is retracted by *both* side panels: it sits between them, and a
 /// 760px card from the left end reaches it on any screen this bar is built for.
 /// The capsule the panel came from keeps its opening pill - the island covers it.
 struct Asides {
@@ -375,7 +413,7 @@ struct Asides {
     left: Vec<Aside>,
     status: Aside,
     right: Vec<Aside>,
-    media: Aside,
+    centre: Aside,
     left_section: gtk::Box,
     right_section: gtk::Box,
 }
@@ -385,7 +423,7 @@ impl Asides {
         let open = from.is_some();
         self.apps.retract(open && from != Some(Side::Left));
         self.status.retract(open && from != Some(Side::Right));
-        self.media.retract(open && from != Some(Side::Centre));
+        self.centre.retract(open && from != Some(Side::Centre));
         for aside in &self.left {
             aside.retract(open);
         }
@@ -409,13 +447,19 @@ impl Asides {
 // The clock
 // ---------------------------------------------------------------------------
 
-/// The clock at the right end of the bar: the time over the small date.
+/// The clock in the middle of the bar, beside the player: the time over the small
+/// date.
 ///
 /// It is not a [`Pill`]: a pill's face is a mark and a reading side by side, and
 /// this is two strings *stacked* - which is the point (the rice this bar follows
 /// closes on the time with the date under it, not on another capsule). The
 /// button around them is still a `.module`, so it hovers and clicks like every
 /// other target.
+///
+/// It lives in the centre capsule rather than at the right end because the
+/// middle of the bar is the island popup's handle, and a handle that is only
+/// there while something is playing is a handle half the session is missing. The
+/// clock is the part that never goes away.
 struct Clock {
     button: gtk::Button,
     time: gtk::Label,
@@ -470,6 +514,280 @@ impl Clock {
 }
 
 // ---------------------------------------------------------------------------
+// The notification preview
+// ---------------------------------------------------------------------------
+
+/// The notification preview in the middle capsule: the popup *is* the pill.
+///
+/// A notification used to arrive as a card of its own hanging under the bar.
+/// Now the capsule's fill **extends downwards** and a second row appears under
+/// the player, the badge and the clock - the notification fades in inside the
+/// new room, sits for `toast_ms`, and then fades out as the fill contracts
+/// again, leaving the bar exactly as it was. Height and opacity are one
+/// animation, because GTK4 CSS has neither transitions on a size nor
+/// transforms: both are interpolated on the frame clock (`add_tick_callback`),
+/// the same clock the workspace capsule glides on.
+///
+/// Two things make that possible without moving anything else:
+///
+/// * the bar's surface is built **taller than the bar** by [`TOAST_ROOM`], with
+///   the pills welded to the top edge (see `BarView::new`). The room is
+///   transparent and click-through (the `ignore_alpha` layer rule), so nothing
+///   is visible or clickable there until a preview fills it - and no layer
+///   surface ever has to resize mid-animation, which is the trap this collection
+///   has walked into before (a mapped layer surface grows but does not shrink).
+/// * the row is a clipped box: it is asked for less height than its child, so the
+///   notification is revealed *downwards* out of the capsule's bottom edge
+///   rather than being re-laid-out. Its width is capped to the capsule's own, so
+///   a long summary can never widen the pill and push the clock aside.
+struct ToastPill {
+    /// The row: clipped, height-animated, inside the capsule.
+    root: gtk::Box,
+    /// The row laid out at its natural size inside `root`.
+    content: gtk::Box,
+    /// The capsule's first row (the buttons) - measured, never touched: its
+    /// width is what the preview's words have to fit into.
+    row: gtk::Box,
+    art: gtk::Stack,
+    image: gtk::Image,
+    letter: gtk::Label,
+    app: gtk::Label,
+    title: gtk::Label,
+    /// The shared animation state, held as an `Rc` because the frame callback
+    /// outlives the call that starts it.
+    motion: Rc<ToastMotion>,
+}
+
+/// What the preview's frame callback reads and writes.
+struct ToastMotion {
+    /// The notification on screen; `0` is "none".
+    id: Cell<u32>,
+    /// When the fade in began (`0` until the first frame of it), and when the
+    /// fade out began (`None` while it is not leaving).
+    shown: Cell<i64>,
+    leaving: Cell<Option<i64>>,
+    /// The height the row grows to, measured from the content, and the room the
+    /// bar reserved for it (the two are the same unless the content is taller
+    /// than the room, in which case the room wins - it is all the surface has).
+    height: Cell<i32>,
+    room: Cell<i32>,
+    /// How long one fade takes.
+    fade: Cell<Duration>,
+    /// Whether a frame callback is already running. A repaint may arrive
+    /// mid-animation (a new notification, the heartbeat), and a second callback
+    /// would step the same cells twice per frame.
+    ticking: Cell<bool>,
+}
+
+impl ToastPill {
+    /// `island_command` is what a click on the preview runs: the island, on its
+    /// notification page - the same target the badge and the clock have. `row` is
+    /// the capsule's first row, measured so the words fit inside the pill it
+    /// belongs to.
+    fn new(island_command: String, fade: Duration, row: gtk::Box, room: i32) -> Self {
+        let art = gtk::Stack::new();
+        art.add_css_class("toast-art");
+        art.set_size_request(TOAST_ART, TOAST_ART);
+        art.set_valign(gtk::Align::Center);
+        let image = gtk::Image::new();
+        image.set_pixel_size(TOAST_ICON);
+        let letter = gtk::Label::new(None);
+        letter.add_css_class("toast-letter");
+        art.add_named(&image, Some("icon"));
+        art.add_named(&letter, Some("letter"));
+        art.set_visible_child_name("letter");
+
+        let app = gtk::Label::new(None);
+        app.add_css_class("toast-app");
+        app.set_xalign(0.0);
+        app.set_single_line_mode(true);
+        app.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let title = gtk::Label::new(None);
+        title.add_css_class("toast-title");
+        title.set_xalign(0.0);
+        title.set_single_line_mode(true);
+        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let words = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        words.set_valign(gtk::Align::Center);
+        words.append(&app);
+        words.append(&title);
+
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+        content.add_css_class("toast-content");
+        content.set_halign(gtk::Align::Fill);
+        // Top-aligned, because the row is *revealed* rather than resized: the
+        // clipped box below is shorter than this row while the fill grows, and
+        // the words have to stay where they are and be uncovered.
+        content.set_valign(gtk::Align::Start);
+        content.append(&art);
+        content.append(&words);
+
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        root.add_css_class("toast");
+        root.set_halign(gtk::Align::Fill);
+        root.set_valign(gtk::Align::Fill);
+        // The reveal: the child keeps its natural height and the box is shorter
+        // at the start of the animation, so this is what clips it.
+        root.set_overflow(gtk::Overflow::Hidden);
+        root.set_size_request(-1, 0);
+        root.set_visible(false);
+        root.append(&content);
+
+        {
+            let gesture = gtk::GestureClick::new();
+            gesture.connect_released(move |_, _, _, _| {
+                sources::launch(&island_command, &["notify"]);
+            });
+            root.add_controller(gesture);
+            root.set_cursor_from_name(Some("pointer"));
+        }
+
+        ToastPill {
+            root,
+            content,
+            row,
+            art,
+            image,
+            letter,
+            app,
+            title,
+            motion: Rc::new(ToastMotion {
+                id: Cell::new(0),
+                shown: Cell::new(0),
+                leaving: Cell::new(None),
+                height: Cell::new(0),
+                room: Cell::new(room),
+                fade: Cell::new(fade),
+                ticking: Cell::new(false),
+            }),
+        }
+    }
+
+    /// The preview this bar should be showing, or `None` for one that is leaving.
+    ///
+    /// `item` is already filtered to this bar's connector (only the screen the
+    /// notification arrived on shows it). A repaint with the same notification
+    /// does nothing at all, so the heartbeat cannot restart an animation.
+    fn render(&self, item: Option<&Item>, text_width: i32, fade: Duration) {
+        match item {
+            Some(item) => {
+                let leaving = self.motion.leaving.get().is_some();
+                if self.motion.id.get() == item.id && !leaving {
+                    return;
+                }
+                self.motion.fade.set(fade.max(Duration::from_millis(1)));
+                self.fill(item, text_width);
+                self.motion.id.set(item.id);
+                // The sentinels are read by the first frame: the frame clock's
+                // time is the one the animation runs on, and this call does not
+                // have it.
+                self.motion.shown.set(0);
+                self.motion.leaving.set(None);
+                self.root.set_size_request(-1, 0);
+                self.root.set_opacity(0.0);
+                self.root.set_visible(true);
+                self.start_ticking();
+            }
+            None => {
+                if self.motion.id.get() == 0 || self.motion.leaving.get().is_some() {
+                    return;
+                }
+                self.motion.leaving.set(Some(0));
+                self.start_ticking();
+            }
+        }
+    }
+
+    /// Put one notification's words and badge in the row, and work out how tall
+    /// the extension has to become for them.
+    fn fill(&self, item: &Item, text_width: i32) {
+        self.app.set_text(&item.app);
+        self.app.set_visible(!item.app.is_empty());
+        self.title.set_text(item.title());
+        // Capped twice, and both caps matter: a configured maximum (a very long
+        // summary should not make a banner), and the capsule's own width - the
+        // player and the clock are already there, so the preview fits in the
+        // pill instead of widening it. The badge and the row's padding come out
+        // of that second cap, or a long sentence would still push the pill out
+        // by the width of its own furniture.
+        let room = self.row.measure(gtk::Orientation::Horizontal, -1).1 - TOAST_ART - TOAST_INSET;
+        let cap = text_width.min(room.max(80));
+        text::cap_width(&self.app, cap);
+        text::cap_width(&self.title, cap);
+        self.root.set_tooltip_text(Some(&item.tooltip()));
+        set_class(&self.root, "critical", item.is_critical());
+
+        let paintable = if item.icon.is_empty() {
+            icons::paintable(&item.app, TOAST_ICON)
+        } else {
+            icons::by_name(&item.icon, TOAST_ICON)
+        };
+        match paintable {
+            Some(paintable) => {
+                self.image.set_paintable(Some(&paintable));
+                self.art.set_visible_child_name("icon");
+            }
+            None => {
+                self.letter.set_text(&text::initial(&item.app));
+                self.art.set_visible_child_name("letter");
+            }
+        }
+
+        // The row's own natural height, clamped to the room the bar's surface
+        // kept for it: the fill is exactly as tall as what the sender said, and
+        // never taller than the surface it has to live in.
+        let natural = self.content.measure(gtk::Orientation::Vertical, -1).1;
+        self.motion
+            .height
+            .set(natural.clamp(0, self.motion.room.get()));
+    }
+
+    /// Start the frame callback unless one is already running.
+    fn start_ticking(&self) {
+        if self.motion.ticking.replace(true) {
+            return;
+        }
+        let motion = self.motion.clone();
+        let root = self.root.clone();
+        let frame = root.clone();
+        frame.add_tick_callback(move |_, clock| {
+            let now = clock.frame_time();
+            if motion.shown.get() == 0 {
+                motion.shown.set(now);
+            }
+            if motion.leaving.get() == Some(0) {
+                motion.leaving.set(Some(now));
+            }
+            let fade = motion.fade.get();
+            let into = progress(now, motion.shown.get(), fade);
+            let out = motion.leaving.get().map(|start| progress(now, start, fade));
+            // In and out are one number: the fill grows as the words arrive, and
+            // both leave together.
+            let appear = ease_out_cubic(into) * (1.0 - ease_out_cubic(out.unwrap_or(0.0)));
+            let height = (f64::from(motion.height.get()) * appear).round() as i32;
+            root.set_size_request(-1, height.max(0));
+            root.set_opacity(appear.clamp(0.0, 1.0));
+
+            if out.is_some_and(|out| out >= 1.0) {
+                root.set_visible(false);
+                root.set_size_request(-1, 0);
+                root.set_opacity(1.0);
+                motion.id.set(0);
+                motion.leaving.set(None);
+                motion.shown.set(0);
+                motion.ticking.set(false);
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    fn is_visible(&self) -> bool {
+        self.root.is_visible()
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The player pill
 // ---------------------------------------------------------------------------
 
@@ -499,6 +817,10 @@ struct MediaPill {
     /// What the face shows now, so a repaint that changes nothing (the same track
     /// arriving again on the heartbeat) leaves the widgets alone.
     shown: RefCell<String>,
+    /// Whether the pill is on screen at all - "there is a track to show". Read by
+    /// the capsule around it, which stays up for the clock even when this is
+    /// false.
+    visible: Cell<bool>,
     /// The art URL the slot is showing, or waiting for.
     url: Rc<RefCell<String>>,
     icon_size: i32,
@@ -558,6 +880,7 @@ impl MediaPill {
             hint,
             label,
             shown: RefCell::new(String::new()),
+            visible: Cell::new(false),
             url: Rc::new(RefCell::new(String::new())),
             icon_size,
             hint_size,
@@ -566,7 +889,7 @@ impl MediaPill {
 
     fn render(&self, track: Option<&Track>, playing: bool) {
         let Some(track) = track.filter(|track| !track.is_empty()) else {
-            self.button.set_visible(false);
+            self.set_visible(false);
             return;
         };
         let icon = player_icon(&track.player);
@@ -606,7 +929,7 @@ impl MediaPill {
             "{summary}\n{}",
             if playing { "playing" } else { "paused" }
         )));
-        self.button.set_visible(true);
+        self.set_visible(true);
     }
 
     /// Point the cover slot at `url`, through `core::art` (which decodes a local
@@ -645,7 +968,14 @@ impl MediaPill {
     }
 
     fn set_visible(&self, visible: bool) {
+        self.visible.set(visible);
         self.button.set_visible(visible);
+    }
+
+    /// Whether there is a track on the pill right now - what the capsule around
+    /// it asks before hiding itself.
+    fn is_showing(&self) -> bool {
+        self.visible.get()
     }
 }
 
@@ -1274,9 +1604,32 @@ pub struct BarView {
     /// The workspace row: one button per workspace, with the accent capsule that
     /// glides between them when you switch.
     workspaces: Rc<WorkspaceRow>,
-    title: gtk::Label,
+    /// The focused window's application mark (see [`BarView::render_title`]).
+    title: gtk::Box,
+    /// The window class the mark was drawn for, so a repaint that did not change
+    /// the focused window does not rebuild the picture (a `GtkImage` replaced
+    /// under the pointer would be a flicker for nothing - and drawing one is a
+    /// desktop-entry lookup plus a themed-icon lookup, both cached).
+    title_class: RefCell<String>,
+    /// The middle capsule: the clock and the player in one tab, and the handle
+    /// the island popup unfolds from. Up while either of the two shows - which,
+    /// with the clock in it, is always.
+    centre: gtk::Box,
     clock: Clock,
     media: MediaPill,
+    /// The notification badge between the player and the clock: absent until
+    /// something waits, then a bell and the count in the accent. It is the
+    /// bar's half of the notification centre - clicking it opens the island on
+    /// that page, and a long press flips do-not-disturb.
+    notify: Pill,
+    /// The do-not-disturb state the last snapshot carried, so the long press and
+    /// the click work out what to toggle *from* without a round trip first.
+    notify_dnd: Rc<std::cell::Cell<bool>>,
+    /// The notification preview that extends the capsule's fill to the right
+    /// (see [`ToastPill`]) - and the two numbers it is animated with.
+    toast: ToastPill,
+    toast_width: i32,
+    toast_fade: Duration,
     /// The combined status pill: the link, the sound and the battery, and the
     /// handle the system popup unfolds from.
     status: Pill,
@@ -1330,7 +1683,12 @@ impl BarView {
     /// knows which screen that is. `tablet` is the layout the bar's surface was
     /// made for - the marks grow with it, and a rebuild after a fold builds the
     /// pills again at the new size.
-    pub fn new(settings: &Rc<Settings>, connector: &str, tablet: bool) -> Self {
+    pub fn new(
+        settings: &Rc<Settings>,
+        connector: &str,
+        tablet: bool,
+        client: notify::Client,
+    ) -> Self {
         let icon = if tablet {
             ICON + TOUCH_ICON_EXTRA
         } else {
@@ -1365,14 +1723,15 @@ impl BarView {
         // --- left: the workspaces and the focused window -------------------
         let workspaces = WorkspaceRow::new(ws_icon);
 
-        let title = gtk::Label::new(None);
+        // The focused window is its *application's* mark and not its name: a bar
+        // this narrow is read at a glance, and an icon says "which program" where
+        // a truncated sentence says half of both. The window's title is not lost -
+        // it is the tooltip, and the switcher and the overview are one key away.
+        // The mark is a box because it holds either the application's picture or
+        // the letter stand-in (see `class_picture`), and because it is rebuilt in
+        // place when the focused window changes.
+        let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         title.add_css_class("title");
-        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        title.set_xalign(0.0);
-        // An ellipsised label still asks for its full width, so the title is
-        // capped in characters; without this one long title would decide how
-        // much room the right half of the bar gets.
-        text::cap_width(&title, settings.title_width);
 
         // The applications button is the first thing in the bar, at the far left -
         // the corner every desktop keeps the thing that opens everything else.
@@ -1402,7 +1761,13 @@ impl BarView {
             left.append(&aside.revealer);
         }
 
-        // --- centre: the player --------------------------------------------
+        // --- centre: the clock and the player --------------------------------
+        //
+        // The middle of the bar is the island popup's handle, so it must not
+        // depend on there being music: the clock keeps the capsule up and the
+        // player is the guest beside it. Two buttons in one box rather than one
+        // button with two faces, because each keeps its own gestures - the clock
+        // its notification click, the player its transport.
         let media = MediaPill::new(icon, media_art, media_hint, settings.media_width);
         // The pointer's left click is play/pause, but a *finger's* tap unfolds the
         // island instead - the panel is where the finger-sized transport lives.
@@ -1436,26 +1801,73 @@ impl BarView {
             sources::launch("playerctl", &["next"]);
         });
 
-        // --- the clock, at the right end ------------------------------------
+        // --- the clock, beside the player ------------------------------------
         let clock = Clock::new();
-        // The clock is a reading now, not the island's handle - the player in the
-        // middle unfolds it. Its clicks still run the notification centre and
-        // do-not-disturb, which is what they always did; a long press is the same
-        // gesture on a touchscreen (see `touch::on_secondary`).
+        // The badge's two gestures, and the clock's: both open the notification
+        // centre in the island, and a long press flips do-not-disturb. The clock
+        // keeps its click because the badge is only there while something waits -
+        // a bar with nothing to say still needs a way into the centre.
+        let notify_dnd = Rc::new(std::cell::Cell::new(false));
         {
-            let notifications = settings.notifications_command.clone();
+            let island = settings.island_command.clone();
             touch::on_click(&clock.button, move |_| {
-                sources::launch(&notifications, &["-t", "-sw"]);
+                sources::launch(&island, &["notify"]);
             });
         }
         {
-            let notifications = settings.notifications_command.clone();
-            touch::on_secondary(&clock.button, move || {
-                sources::launch(&notifications, &["-d", "-sw"]);
-            });
+            let client = client.clone();
+            let dnd = notify_dnd.clone();
+            touch::on_secondary(&clock.button, move || client.set_dnd(!dnd.get()));
         }
 
-        // --- right: tray, status, power, clock ------------------------------
+        // The badge itself: a bell and the count, absent while nothing waits.
+        // Between the player and the clock, because it is about the same
+        // moment's interruptions.
+        let notify = Pill::new("notify", icon);
+        {
+            let island = settings.island_command.clone();
+            touch::on_click(&notify.button, move |_| {
+                sources::launch(&island, &["notify"]);
+            });
+        }
+        {
+            let client = client.clone();
+            let dnd = notify_dnd.clone();
+            touch::on_secondary(&notify.button, move || client.set_dnd(!dnd.get()));
+        }
+        notify.tooltip(Some(
+            "Notifications - click for the centre, long press for do not disturb",
+        ));
+        notify.set_visible(false);
+
+        // The capsule's first row: what it always shows. The row is its own box
+        // so the preview can measure it - the notification's words have to fit
+        // inside the pill the player and the clock already made, never widen it.
+        let centre_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        centre_row.append(&media.button);
+        centre_row.append(&notify.button);
+        centre_row.append(&clock.button);
+
+        // The preview, stacked under that row: the capsule grows *downwards* to
+        // make room for it (see [`ToastPill`]), which is why the bar's surface
+        // keeps [`TOAST_ROOM`] spare below the pills.
+        let toast = ToastPill::new(
+            settings.island_command.clone(),
+            Duration::from_millis(settings.toast_fade_ms),
+            centre_row.clone(),
+            toast_room(tablet),
+        );
+
+        // The capsule itself: welded to the top edge like the two clusters, with
+        // the fill on the box - so the shape is the same whether it holds one
+        // button or four, and the preview's row is covered by the same fill.
+        let centre = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        centre.add_css_class("centre");
+        centre.set_valign(gtk::Align::Start);
+        centre.append(&centre_row);
+        centre.append(&toast.root);
+
+        // --- right: tray, status, power -------------------------------------
         let tray = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         tray.add_css_class("tray");
 
@@ -1514,9 +1926,10 @@ impl BarView {
             });
         }
 
-        // The power button closes the row: between the status pill and the
-        // clock, which keeps the dangerous button off the corner a pointer flies
-        // into.
+        // The power button closes the row. It used to sit between the status pill
+        // and the clock; with the clock in the middle it takes the corner itself,
+        // which is the one place on this bar a stray click is harmless - it opens
+        // the session card, and the two rows that can end the session ask twice.
         let power = Pill::new("power", power_icon);
         {
             let session = settings.session_command.clone();
@@ -1529,9 +1942,9 @@ impl BarView {
         right.add_css_class("section");
         right.add_css_class("edge-right");
         // The same on the other side: the tray and the put-away windows retract
-        // to the right (towards the status pill), the power button and the clock
-        // to the left. The status pill is what a panel on this side unfolds
-        // from, so it is the one that stays.
+        // to the right (towards the status pill), and the power button to the
+        // left. The status pill is what a panel on this side unfolds from, so it
+        // is the one that stays.
         let left_of_status = vec![
             Aside::new(&minimised, gtk::RevealerTransitionType::SlideRight),
             Aside::new(&tray, gtk::RevealerTransitionType::SlideRight),
@@ -1544,13 +1957,11 @@ impl BarView {
         // own geometry already expects it (right-aligned with the bar).
         let status_aside = Aside::new(&status.button, gtk::RevealerTransitionType::SlideRight);
         right.append(&status_aside.revealer);
-        // The power button sits between the status pill and the clock, which
-        // keeps the dangerous button off the corner a pointer flies into while
-        // leaving the clock as the last thing in the row.
-        let right_of_status = vec![
-            Aside::new(&power.button, gtk::RevealerTransitionType::SlideLeft),
-            Aside::new(&clock.button, gtk::RevealerTransitionType::SlideLeft),
-        ];
+        // The power button is the last thing in the row.
+        let right_of_status = vec![Aside::new(
+            &power.button,
+            gtk::RevealerTransitionType::SlideLeft,
+        )];
         for aside in &right_of_status {
             right.append(&aside.revealer);
         }
@@ -1561,35 +1972,46 @@ impl BarView {
         // is the one the surface was made with (a fold makes it taller), which is
         // why it is asked here rather than written in CSS.
         let pill_height = settings.bar_height(tablet);
-        for section in [&left, &right] {
+        for section in [&left, &right, &centre_row] {
             section.set_size_request(-1, pill_height);
+            section.set_valign(gtk::Align::Start);
         }
-        media.button.set_size_request(-1, pill_height);
+        centre.set_size_request(-1, pill_height);
 
         // --- the row -------------------------------------------------------
         let root = gtk::CenterBox::new();
         root.set_start_widget(Some(&left));
-        // The player collapses horizontally while another panel takes its place;
-        // when the island itself opens, this is the pill that stays.
-        let media_aside = Aside::new(&media.button, gtk::RevealerTransitionType::SlideLeft);
-        root.set_center_widget(Some(&media_aside.revealer));
+        // The centre capsule collapses while another panel takes its place;
+        // when the island itself opens, this is the tab that stays.
+        let centre_aside = Aside::new(&centre, gtk::RevealerTransitionType::SlideLeft);
+        centre_aside.revealer.set_valign(gtk::Align::Start);
+        root.set_center_widget(Some(&centre_aside.revealer));
         root.set_end_widget(Some(&right));
 
-        // The player is the island popup's handle: the pointer arriving on it
-        // *asks* the island to unfold, and a finger's tap opens it pinned - the
-        // same pair of gestures the clock carried when it was the bar's centre
-        // child. The island decides when to go away again, because leaving a
-        // popup is the pointer moving somewhere the bar cannot see (onto the
-        // popup itself).
+        // The bar's *surface* is taller than the bar by the preview's room: the
+        // content asks for it, and the window takes its natural height from what
+        // it holds, so no layer surface is resized while an animation runs. The
+        // extra strip is below the pills, transparent, and click-through by the
+        // `ignore_alpha` layer rule - invisible until a preview fills it.
+        root.set_valign(gtk::Align::Start);
+        root.set_size_request(-1, pill_height + toast_room(tablet));
+
+        // The capsule is the island popup's handle: the pointer arriving
+        // anywhere on it - over the clock as much as over the player - *asks* the
+        // island to unfold, and a finger's tap on the player opens it pinned.
+        // The island decides when to go away again, because leaving a popup is
+        // the pointer moving somewhere the bar cannot see (onto the popup
+        // itself).
         //
-        // The bar sends the pill's own rectangle, measured inside the bar's card,
-        // because the player is as wide as its track: a fixed strip would be
-        // either narrower than the pill or wide enough to reach the workspaces.
-        // Wired here rather than with the transport bindings, because measuring
-        // the pill needs the widget tree it ends up in.
+        // The bar sends the capsule's own rectangle, measured inside the bar's
+        // card, because the player is as wide as its track and the clock beside
+        // it comes and goes: a fixed strip would be either narrower than the
+        // handle or wide enough to reach the workspaces. Wired here rather than
+        // with the transport bindings, because measuring the capsule needs the
+        // widget tree it ends up in.
         {
             let island = settings.island_command.clone();
-            let pill = media.button.clone();
+            let pill = centre.clone();
             let root = root.clone();
             let connector = connector.to_owned();
             let ask = Rc::new(move |verb: &str| {
@@ -1607,18 +2029,23 @@ impl BarView {
                 let motion = gtk::EventControllerMotion::new();
                 motion.connect_enter(move |motion, _, _| {
                     // A finger has no hover, and GDK turns its tap into an
-                    // emulated pointer that enters the pill and never leaves.
+                    // emulated pointer that enters the capsule and never leaves.
                     if touch::tablet() || from_finger(motion) {
                         return;
                     }
                     ask("open");
                 });
-                media.button.add_controller(motion);
+                // On the capsule rather than on the player: GTK's crossing
+                // events reach the ancestors of the widget they land on, so a
+                // pointer arriving over either of the two buttons arrives here.
+                centre.add_controller(motion);
             }
-            // A pointer's click is play/pause; a finger's tap is the island,
-            // whose transport is sized for it. The binding is a
+            // A pointer's click on the player is play/pause; a finger's tap is
+            // the island, whose transport is sized for it. The binding is a
             // `touch::on_click` so it can tell the two apart, and so the long
-            // press beside it (next track) takes precedence.
+            // press beside it (next track) takes precedence. The clock keeps its
+            // own click (the notification centre), because it is a target of its
+            // own inside the same capsule.
             touch::on_click(&media.button, move |from_finger| {
                 if from_finger {
                     ask("tap");
@@ -1739,8 +2166,15 @@ impl BarView {
             apps,
             workspaces,
             title,
+            title_class: RefCell::new(String::new()),
+            centre,
             clock,
             media,
+            notify,
+            notify_dnd,
+            toast,
+            toast_width: settings.toast_width,
+            toast_fade: Duration::from_millis(settings.toast_fade_ms),
             status,
             tray,
             minimised,
@@ -1750,7 +2184,7 @@ impl BarView {
                 left: left_asides,
                 status: status_aside,
                 right: left_of_status.into_iter().chain(right_of_status).collect(),
-                media: media_aside,
+                centre: centre_aside,
                 left_section: left,
                 right_section: right,
             },
@@ -1782,6 +2216,13 @@ impl BarView {
         this.minimised.set_visible(this.shows.minimised);
         this.tray.set_visible(this.shows.tray);
         this.power.set_visible(this.shows.power);
+        // The badge is *data*-driven as well (`render_notifications`): nothing
+        // waiting means no badge, unless the config removed it altogether.
+        this.notify.set_visible(false);
+        // The capsule is drawn from what its two buttons ended up showing: the
+        // clock is up unless the config took it away, and the player joins it
+        // with the first track.
+        this.paint_centre();
         this
     }
 
@@ -1859,20 +2300,37 @@ impl BarView {
         self.workspaces.render(workspaces);
     }
 
+    /// The focused window's application mark, from one Hyprland snapshot.
+    ///
+    /// An empty class means there is no focused window (or it has none), which
+    /// takes the mark - and its gap - out of the row rather than leaving a hole;
+    /// a mark the config switched off stays out however full the row is. The
+    /// window's own title is kept as the tooltip: the picture answers "which
+    /// program" at a glance, and the words are there for the times a glance is
+    /// not enough.
     fn render_title(&self, snapshot: &Snapshot) {
+        let class = snapshot.class.trim();
+        if !self.shows.title || class.is_empty() {
+            self.title.set_visible(false);
+            return;
+        }
+        // Only a change of application redraws the mark: the title changes with
+        // every file opened in the same program, and that is not a new picture.
+        if *self.title_class.borrow() != class {
+            *self.title_class.borrow_mut() = class.to_string();
+            while let Some(child) = self.title.first_child() {
+                self.title.remove(&child);
+            }
+            self.title.append(&class_picture(class, self.icon_size));
+        }
+        self.title.set_visible(true);
         let title = snapshot.title.trim();
-        self.title.set_text(title);
-        // An empty title takes the label (and its gap) out of the row rather
-        // than leaving a hole where a window title would be - and a title the
-        // config switched off stays out however full the row is.
-        self.title
-            .set_visible(self.shows.title && !title.is_empty());
-        let tooltip = match (title.is_empty(), snapshot.class.trim().is_empty()) {
-            (true, _) => None,
-            (false, true) => Some(title.to_string()),
-            (false, false) => Some(format!("{title}\n{}", snapshot.class)),
+        let tooltip = if title.is_empty() {
+            class.to_string()
+        } else {
+            format!("{title}\n{class}")
         };
-        self.title.set_tooltip_text(tooltip.as_deref());
+        self.title.set_tooltip_text(Some(&tooltip));
     }
 
     /// The clock, every second. `time` and `date` are already formatted by the
@@ -1881,10 +2339,10 @@ impl BarView {
         self.clock.render(time, date);
     }
 
-    /// Whether the island popup is on screen, so the player pill can light up
+    /// Whether the island popup is on screen, so the centre capsule can light up
     /// while the panel is unfolded - the pill and its window read as one object.
     pub fn set_island_open(&self, open: bool) {
-        set_class(&self.media.button, "panel-open", open);
+        set_class(&self.centre, "panel-open", open);
     }
 
     /// The same for the system popup and the status pill. Two flags, because the
@@ -2036,9 +2494,63 @@ impl BarView {
     pub fn render_media(&self, track: Option<&Track>, playing: bool) {
         if !self.shows.media {
             self.media.set_visible(false);
-            return;
+        } else {
+            self.media.render(track, playing);
         }
-        self.media.render(track, playing);
+        self.paint_centre();
+    }
+
+    /// The notification badge: the count and the bell, or nothing at all.
+    ///
+    /// The badge exists only while something waits - a bar that said "0" all
+    /// day would be a reading nobody asked for - and the DND state rides the
+    /// same snapshot so the long press toggles what the daemon last said.
+    pub fn render_notifications(&self, state: Option<&State>) {
+        let count = state.map(State::count).unwrap_or(0);
+        self.notify_dnd
+            .set(state.map(|state| state.dnd).unwrap_or(false));
+        self.notify.set_visible(self.shows.notify && count > 0);
+        if count > 0 {
+            self.notify.set_one(
+                if self.notify_dnd.get() {
+                    names::BELL_OFF
+                } else {
+                    names::BELL
+                },
+                &count.to_string(),
+                &[("alert", true), ("dnd", self.notify_dnd.get())],
+            );
+        }
+        self.paint_centre();
+    }
+
+    /// Whether the middle capsule shows at all: the clock, the player, the
+    /// notification badge, the preview - or any of them.
+    ///
+    /// With the clock in it that is "always" - but a bar carrying
+    /// `show_clock = false` still has to lose the tab, rather than keep an empty
+    /// capsule whose only purpose would be to look like a pill with no reading.
+    /// It is also the island's handle, so such a bar simply has no way into the
+    /// panel until something plays.
+    fn paint_centre(&self) {
+        self.centre.set_visible(
+            self.shows.clock
+                || self.media.is_showing()
+                || self.notify.button.is_visible()
+                || self.toast.is_visible(),
+        );
+    }
+
+    /// The notification preview: what arrived on this screen, or `None` while it
+    /// is leaving.
+    ///
+    /// The item is filtered by `main` against the connector the notification
+    /// arrived on, because there is a bar on every screen and a notification is
+    /// news on one of them. Everything else about it - the fade, the fill's
+    /// extension, the clock it runs on - is [`ToastPill`]'s.
+    pub fn render_toast(&self, item: Option<&Item>) {
+        self.toast.render(item, self.toast_width, self.toast_fade);
+        self.paint_centre();
     }
 }
 
@@ -2047,13 +2559,20 @@ impl BarView {
 /// window cards fall back to, so a window looks like itself wherever this desktop
 /// draws it.
 fn picture(window: &Window, size: i32) -> gtk::Widget {
-    if let Some(paintable) = icons::paintable(&window.class, size) {
+    class_picture(&window.class, size)
+}
+
+/// The same picture, from a window *class* - which is what the bar's title is:
+/// Hyprland's snapshot keeps the class as text, and the focused window's class is
+/// all the mark needs.
+fn class_picture(class: &str, size: i32) -> gtk::Widget {
+    if let Some(paintable) = icons::paintable(class, size) {
         let image = gtk::Image::new();
         image.set_pixel_size(size);
         image.set_paintable(Some(&paintable));
         return image.upcast::<gtk::Widget>();
     }
-    let letter = gtk::Label::new(Some(&text::initial(&window.class)));
+    let letter = gtk::Label::new(Some(&text::initial(class)));
     letter.add_css_class("initial");
     letter.set_size_request(size, size);
     letter.upcast::<gtk::Widget>()
