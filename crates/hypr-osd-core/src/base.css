@@ -59,7 +59,7 @@ window.osd {
 }
 
 /* ---- the card: a floating surface with no chrome ------------------------ */
-/* The palette's two browns and the card radius, and nothing else: no outline and
+/* The palette's two blacks and the card radius, and nothing else: no outline and
  * no drop shadow. A border draws a window around the card, and a shadow paints a
  * dark halo on the wallpaper behind it - both say "this is a box lying on top".
  * The cards are meant to read like the bar's tabs: a piece of the same material

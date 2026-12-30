@@ -14,7 +14,7 @@
  * **The bar paints nothing behind them.** `box.bar` (base.css) is transparent, so
  * the strip is only the space the pills hang in, and `bar.conf`'s `margin_top` is
  * 0 - which is what lets each pill be *welded to the top edge*: its top corners
- * are square, its bottom corners a deep 20px curve, and a warm-to-dark gradient
+ * are square, its bottom corners a deep 20px curve, and a dark-to-darker gradient
  * pours from the edge down into it. The shape is the one a drop makes on a
  * ceiling: attached at the top, rounded where it hangs.
  *

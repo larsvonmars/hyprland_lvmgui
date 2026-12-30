@@ -52,7 +52,7 @@ pub const DEFAULT_SATURATION: &str = "112";
 pub const DEFAULT_RENDER_WIDTH: &str = "2560";
 pub const DEFAULT_RENDER_HEIGHT: &str = "1440";
 pub const DEFAULT_FONT: &str = "Cantarell";
-pub const DEFAULT_BG: &str = "#1a1412";
+pub const DEFAULT_BG: &str = "#0a0a0b";
 pub const DEFAULT_FG: &str = "#efe3d8";
 pub const DEFAULT_FG_DIM: &str = "#b4a49a";
 pub const DEFAULT_FG_FAINT: &str = "#6f6059";
@@ -355,7 +355,7 @@ mod tests {
     fn the_defaults_are_the_theme_the_installer_renders() {
         let doc = document_from(&config(""), Some("/home/lars/x.jpg"), &[]);
         assert!(doc.contains("background=images/background.jpg\n"), "{doc}");
-        assert!(doc.contains("bg=#1a1412\n"), "{doc}");
+        assert!(doc.contains("bg=#0a0a0b\n"), "{doc}");
         assert!(doc.contains("accent=#f2b49b\n"), "{doc}");
         assert!(doc.contains("font=Cantarell\n"), "{doc}");
     }

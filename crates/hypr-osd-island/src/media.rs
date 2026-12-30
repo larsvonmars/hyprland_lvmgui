@@ -68,7 +68,7 @@ const FILE: &str = "media-recent";
 // ---------------------------------------------------------------------------
 
 /// The five colours the record is painted with, read out of `theme.css` once, at
-/// build time: the accent ring and its highlight, the two browns the card is made
+/// build time: the accent ring and its highlight, the two blacks the card is made
 /// of, and the cream its text is written in.
 struct Palette {
     accent: (f64, f64, f64, f64),
@@ -91,7 +91,7 @@ impl Palette {
 }
 
 /// What a palette token is worth when the theme file cannot be parsed at all -
-/// the theme's own accent and card browns, so a broken `theme.css` draws a
+/// the theme's own accent and card blacks, so a broken `theme.css` draws a
 /// dull record rather than no record.
 const ACCENT: (f64, f64, f64, f64) = (0.949, 0.706, 0.608, 1.0);
 
@@ -370,7 +370,7 @@ impl Disc {
         cr.arc(cx, cy, disc * 1.08, 0.0, std::f64::consts::TAU);
         cr.fill().ok();
 
-        // The lacquer: the card's own two browns, so the record looks cut from
+        // The lacquer: the card's own two blacks, so the record looks cut from
         // the same material as the surface it lies on.
         let body = cairo::RadialGradient::new(
             cx - disc * 0.28,
@@ -812,9 +812,9 @@ mod tests {
         }
         // `#f2b49b` - the palette's accent.
         close(parse_colour("#f2b49b"), (0.949, 0.706, 0.608, 1.0));
-        // The short spelling, and `#120d0c` - the card's bottom brown.
+        // The short spelling, and `#070708` - the card's bottom black.
         close(parse_colour("#fff"), (1.0, 1.0, 1.0, 1.0));
-        close(parse_colour("#120d0c"), (0.070, 0.051, 0.047, 1.0));
+        close(parse_colour("#070708"), (0.027, 0.027, 0.031, 1.0));
         // The palette's own tint: an rgba over eight bits, alpha as a float.
         close(
             parse_colour("rgba(242, 180, 155, 0.16)"),

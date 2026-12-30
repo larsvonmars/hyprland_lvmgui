@@ -1533,7 +1533,7 @@ window.osd.touch button.cal-open {
  */
 
 /* The hero: the record and the words beside it, on one tile. The cover is dark,
- * so the record needs a surface under it or it floats in the card's own brown. */
+ * so the record needs a surface under it or it floats in the card's own black. */
 box.media-hero {
     background-color: @surface;
     border-radius: 14px;
