@@ -91,7 +91,12 @@ configs/
 
 ## Look and feel
 
-There is exactly one place to change a colour, and it is not in a program:
+The whole design system — the palette and its tokens, the geometry scale, the
+typography, the icon set, the card contract, the state colour semantics, motion
+and the touch rules — is written down in [`docs/DESIGN.md`](docs/DESIGN.md).
+
+The short version: there is exactly one place to change a colour, and it is not
+in a program:
 
 1. **The palette is `~/.config/hypr-osd/theme.css`** — installed from
    [`configs/theme.css`](configs/theme.css), and the single source of truth for
@@ -106,8 +111,8 @@ There is exactly one place to change a colour, and it is not in a program:
    resolve, silently, which from the outside looks like a styling bug.
 2. **The recipes are `base.css`.**
    `crates/hypr-osd-core/src/base.css` carries the typography
-   (`MesloLGS Nerd Font Mono` 13px/500 — a text face; the icons are not
-   characters but Lucide drawings bundled into `hypr-osd-core`, see
+   (`Cantarell` 13px/500 — a text face; the icons are not characters but Lucide
+   drawings bundled into `hypr-osd-core`, see
    `crates/hypr-osd-core/icons/`), the transparent surface, the card and
    the bar, plus the pieces both are built from (tiles, chips, the progress
    recipe). It lives in the binary rather than in the config directory because it
